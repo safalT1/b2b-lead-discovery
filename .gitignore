@@ -1,0 +1,31 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Environment & Secrets (never commit .env!)
+.env
+.env.*
+!.env.example
+
+# Local SQLite & Worker Runtime State
+*.db
+*.db-shm
+*.db-wal
+celerybeat-schedule*
+dump.rdb
+
+# OS & Editor Artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

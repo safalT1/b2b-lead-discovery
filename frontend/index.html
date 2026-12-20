@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gurkha Labs LeadBot — B2B Lead Extraction Platform</title>
+  <meta name="description" content="Automated B2B lead discovery, website crawling, verified contact extraction, and sales pipeline management.">
+  <link rel="icon" type="image/jpeg" href="/assets/logo.jpg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/layout.css">
+  <link rel="stylesheet" href="/css/components.css">
+</head>
+<body>
+  <!-- Auth Screen -->
+  <div id="login-view" class="login-shell hidden">
+    <div class="login-grid-bg"></div>
+    <div class="login-wrap">
+      <div class="login-brand">
+        <div class="login-logo-box">
+          <img src="/assets/logo.jpg" alt="Gurkha Labs LeadBot">
+        </div>
+        <h1>Gurkha Labs LeadBot</h1>
+        <p>Automated B2B Lead Discovery &amp; Intelligence</p>
+      </div>
+
+      <form id="login-form" class="login-card">
+        <h2>Sign in to workspace</h2>
+        <p class="muted small" style="margin-bottom:18px;">Access campaigns, extracted contacts, and sales pipeline exports.</p>
+
+        <label class="field" style="margin-bottom:14px;">
+          <span class="field-label">Work Email</span>
+          <input id="login-username" name="username" type="email" autocomplete="username" placeholder="name@gurkhalabs.com" required>
+        </label>
+
+        <label class="field" style="margin-bottom:18px;">
+          <span class="field-label">Password</span>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="••••••••••••" required>
+        </label>
+
+        <button class="btn primary lg" style="width:100%;" type="submit" id="login-submit">
+          <span>Sign In</span>
+        </button>
+
+        <p id="login-error" class="error-msg" role="alert"></p>
+
+        <div class="login-demo-box">
+          <div style="margin-bottom:4px;font-weight:600;color:#cbd5e1;">Default Workspace Account</div>
+          <code>gurkhalabs@gmail.com</code> · <code>Gurkha@123</code>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Authenticated SaaS Workspace -->
+  <div id="app-view" class="app-shell hidden">
+    <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
+
+    <aside class="sidebar" id="sidebar">
+      <div class="brand-row">
+        <div class="brand-logo">
+          <img src="/assets/logo.jpg" alt="Gurkha Labs">
+        </div>
+        <div class="brand-meta">
+          <span class="brand-name">Gurkha Labs</span>
+          <span class="brand-sub">LeadBot SaaS</span>
+        </div>
+        <button id="sidebar-collapse-btn" class="sidebar-collapse-btn" type="button" title="Toggle sidebar">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+      </div>
+
+      <button id="sidebar-new-ext" class="sidebar-cta sales-only" type="button">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <span>New Extraction</span>
+      </button>
+
+      <nav class="nav-list" aria-label="Workspace navigation">
+        <div class="nav-group-label">Workspace</div>
+        <a href="#/dashboard" data-nav="dashboard" class="nav-link">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+          <span class="nav-label">Overview</span>
+        </a>
+        <a href="#/campaigns" data-nav="campaigns" class="nav-link">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span class="nav-label">Extractions</span>
+          <span id="nav-active-badge" class="nav-badge hidden">0</span>
+        </a>
+        <a href="#/leads" data-nav="leads" class="nav-link">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span class="nav-label">Leads</span>
+        </a>
+
+        <div class="nav-group-label">Configuration</div>
+        <a href="#/settings" data-nav="settings" class="nav-link">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          <span class="nav-label">Data Fields</span>
+        </a>
+        <a href="#/sources" data-nav="sources" class="nav-link">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          <span class="nav-label">Sources</span>
+        </a>
+        <a href="#/suppression" data-nav="suppression" class="nav-link">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+          <span class="nav-label">Suppression</span>
+        </a>
+
+        <div class="admin-only hidden">
+          <div class="nav-group-label">Admin</div>
+          <a href="#/users" data-nav="users" class="nav-link">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span class="nav-label">Team</span>
+          </a>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-chip">
+          <div class="avatar" id="me-avatar">G</div>
+          <div class="user-meta">
+            <div class="user-name" id="me-name">Admin</div>
+            <div class="user-role" id="me-role">Administrator</div>
+          </div>
+        </div>
+        <button id="logout-btn" class="btn-signout" type="button">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          <span>Sign Out</span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="mobile-menu-btn" class="btn-icon mobile-menu-btn" type="button" aria-label="Open menu">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div class="topbar-crumb">
+            <span class="topbar-title" id="topbar-title">Overview</span>
+            <span class="topbar-sep">/</span>
+            <span class="topbar-sub" id="topbar-sub">Real-time extraction metrics</span>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <a href="#/campaigns" id="topbar-live-pill" class="live-pill hidden">
+            <span class="dot pulse"></span>
+            <span id="topbar-live-text">1 Running</span>
+          </a>
+          <span class="kbd-hint" title="Press Ctrl+K / Cmd+K to search leads">⌘K</span>
+          <button id="theme-toggle-btn" class="btn-icon" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">
+            <svg id="theme-toggle-icon" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"></svg>
+          </button>
+          <button id="topbar-export-btn" class="btn sm" type="button">Export</button>
+          <button id="topbar-new-ext" class="btn sm primary sales-only" type="button">+ New Extraction</button>
+        </div>
+      </header>
+
+      <main id="main" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <!-- Lead Detail Slide-Over Drawer -->
+  <div id="drawer" class="drawer hidden" role="dialog" aria-modal="true">
+    <div id="drawer-backdrop" class="drawer-backdrop"></div>
+    <div class="drawer-panel">
+      <div class="drawer-head">
+        <span class="badge">Lead Intelligence</span>
+        <button id="drawer-close" class="btn-icon" type="button" aria-label="Close drawer">✕</button>
+      </div>
+      <div id="drawer-body" class="drawer-body"></div>
+    </div>
+  </div>
+
+  <!-- New / Edit Extraction Modal -->
+  <div id="extraction-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div id="ext-modal-backdrop" class="modal-backdrop"></div>
+    <div class="modal-card xl">
+      <div class="modal-head">
+        <div>
+          <h2 id="ext-modal-title">New Lead Extraction</h2>
+          <p id="ext-modal-sub">Configure geography, industry, discovery sources, and extracted fields.</p>
+        </div>
+        <button id="ext-modal-close" class="btn-icon" type="button">✕</button>
+      </div>
+
+      <form id="extraction-form" style="display:flex;flex-direction:column;overflow:hidden;flex:1;">
+        <div class="modal-body">
+          <div id="ext-presets-wrap">
+            <div class="xs muted" style="font-weight:700;margin-bottom:6px;">QUICK PRESETS</div>
+            <div id="ext-presets" class="preset-row"></div>
+          </div>
+
+          <label class="field">
+            <span class="field-label">Campaign Name <span class="req">*</span></span>
+            <input id="ext-name" required placeholder="e.g. IT Companies in Kathmandu">
+          </label>
+
+          <div class="form-section">
+            <div class="form-section-title">1. Geography &amp; Industry Targeting</div>
+            <div class="form-grid-2">
+              <label class="field">
+                <span class="field-label">Country</span>
+                <select id="ext-country"></select>
+              </label>
+              <label class="field">
+                <span class="field-label">City (Recommended)</span>
+                <input id="ext-city" placeholder="e.g. Kathmandu, London, Austin">
+              </label>
+              <label class="field">
+                <span class="field-label">Industry</span>
+                <select id="ext-industry"></select>
+              </label>
+              <label class="field">
+                <span class="field-label">Keywords (comma-separated)</span>
+                <input id="ext-keywords" placeholder="e.g. software, saas, cloud">
+              </label>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">2. Maximum Companies</div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div id="ext-max-pills" class="preset-row">
+                <button type="button" class="preset-pill" data-val="25">25</button>
+                <button type="button" class="preset-pill active" data-val="50">50</button>
+                <button type="button" class="preset-pill" data-val="100">100</button>
+                <button type="button" class="preset-pill" data-val="250">250</button>
+                <button type="button" class="preset-pill" data-val="500">500</button>
+              </div>
+              <input id="ext-max" type="number" min="1" max="5000" value="50" style="width:110px;">
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section-title">3. Discovery Sources (Free sources prioritized)</div>
+            <div id="ext-sources-grid" class="source-grid">
+              <label class="source-card-opt">
+                <input type="checkbox" name="src" value="osm" checked>
+                <div>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <strong>OpenStreetMap</strong>
+                    <span class="badge ok xs">Free</span>
+                  </div>
+                  <div class="xs muted">Global business &amp; office directory (requires location).</div>
+                </div>
+              </label>
+              <label class="source-card-opt">
+                <input type="checkbox" name="src" value="wikidata">
+                <div>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <strong>Wikidata Graph</strong>
+                    <span class="badge ok xs">Free</span>
+                  </div>
+                  <div class="xs muted">Open SPARQL registry for registered organizations.</div>
+                </div>
+              </label>
+              <label class="source-card-opt">
+                <input type="checkbox" name="src" value="geoapify">
+                <div>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <strong>Geoapify Places</strong>
+                    <span class="badge info xs">Free Tier</span>
+                  </div>
+                  <div class="xs muted" id="ext-src-geoapify-status">3,000 req/day with API key.</div>
+                </div>
+              </label>
+              <label class="source-card-opt">
+                <input type="checkbox" name="src" value="google_places">
+                <div>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <strong>Google Places</strong>
+                    <span class="badge xs">Paid API</span>
+                  </div>
+                  <div class="xs muted" id="ext-src-google-status">Requires GOOGLE_PLACES_API_KEY.</div>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <details class="form-section">
+            <summary style="cursor:pointer;font-weight:700;font-size:12.5px;">4. Extracted Data Fields, Seed URLs &amp; Schedule (Optional)</summary>
+            <div style="margin-top:12px;display:flex;flex-direction:column;gap:14px;">
+              <div>
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+                  <span class="field-label">Fields to Extract</span>
+                  <div style="display:flex;gap:6px;">
+                    <button type="button" class="btn sm ghost" id="ext-fields-all">Select All</button>
+                    <button type="button" class="btn sm ghost" id="ext-fields-default">Saved Defaults</button>
+                  </div>
+                </div>
+                <div id="ext-fields-grid" class="checklist-grid"></div>
+              </div>
+
+              <div class="form-grid-2">
+                <label class="field">
+                  <span class="field-label">Manual Seed Websites (one per line)</span>
+                  <textarea id="ext-seeds" rows="3" placeholder="acme.com&#10;example.org"></textarea>
+                </label>
+                <div class="field">
+                  <span class="field-label">Recurring Schedule</span>
+                  <select id="ext-schedule">
+                    <option value="">Manual / Run once</option>
+                    <option value="0 2 * * *">Daily at 02:00 UTC</option>
+                    <option value="0 2 * * 1">Weekly (Monday 02:00 UTC)</option>
+                    <option value="0 2 1 * *">Monthly (1st at 02:00 UTC)</option>
+                    <option value="custom">Custom Cron</option>
+                  </select>
+                  <input id="ext-custom-cron" class="hidden mono" placeholder="0 9 * * 1">
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <div class="card card-tight" style="background:var(--bg-subtle);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <span id="ext-summary-text" class="small"></span>
+            <label id="ext-run-now-wrap" style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;cursor:pointer;">
+              <input type="checkbox" id="ext-run-now" checked>
+              <span>Run immediately</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-foot">
+          <button type="button" class="btn" id="ext-cancel">Cancel</button>
+          <button type="submit" class="btn primary" id="ext-submit">
+            <span id="ext-submit-label">Launch Extraction</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Export Modal -->
+  <div id="export-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div id="export-modal-backdrop" class="modal-backdrop"></div>
+    <div class="modal-card xl">
+      <div class="modal-head">
+        <div>
+          <h2>Export Leads</h2>
+          <p id="export-scope-note">Exporting matching leads.</p>
+        </div>
+        <button id="export-modal-close" class="btn-icon" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div style="display:flex;gap:10px;">
+            <label class="check-tile"><input type="radio" name="export-fmt" value="xlsx" checked><span>Excel (.xlsx)</span></label>
+            <label class="check-tile"><input type="radio" name="export-fmt" value="csv"><span>CSV (.csv)</span></label>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn sm" id="exp-select-all">Select All</button>
+            <button type="button" class="btn sm" id="exp-select-none">Minimal</button>
+            <button type="button" class="btn sm" id="exp-match-table">Match Table</button>
+          </div>
+        </div>
+
+        <div id="export-cols-grid" class="checklist-grid"></div>
+
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong class="small">Live Preview</strong>
+            <span id="export-preview-count" class="xs muted">Loading...</span>
+          </div>
+          <div id="export-preview-wrap" class="table-card"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="export-cancel">Cancel</button>
+        <button type="button" class="btn primary" id="export-confirm">Download File</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Website Modal -->
+  <div id="add-lead-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div id="add-lead-backdrop" class="modal-backdrop"></div>
+    <div class="modal-card sm">
+      <div class="modal-head">
+        <div>
+          <h2>Add Company Website</h2>
+          <p>Crawl a single company domain immediately.</p>
+        </div>
+        <button id="add-lead-close" class="btn-icon" type="button">✕</button>
+      </div>
+      <form id="add-lead-form">
+        <div class="modal-body">
+          <label class="field">
+            <span class="field-label">Website URL <span class="req">*</span></span>
+            <input id="add-lead-website" name="website" required placeholder="e.g. gurkhalabs.com">
+          </label>
+          <div class="form-grid-2">
+            <label class="field">
+              <span class="field-label">Company Name</span>
+              <input name="name" placeholder="Optional">
+            </label>
+            <label class="field">
+              <span class="field-label">Country (ISO)</span>
+              <input name="country" maxlength="2" placeholder="NP, US">
+            </label>
+          </div>
+          <p id="add-lead-error" class="error-msg"></p>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn" id="add-lead-cancel">Cancel</button>
+          <button type="submit" class="btn primary" id="add-lead-submit">Add &amp; Crawl</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Campaign Run History Modal -->
+  <div id="runs-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div id="runs-modal-backdrop" class="modal-backdrop"></div>
+    <div class="modal-card xl">
+      <div class="modal-head">
+        <div>
+          <h2 id="runs-modal-title">Run History</h2>
+          <p>Past discovery &amp; crawling executions for this campaign.</p>
+        </div>
+        <button id="runs-modal-close" class="btn-icon" type="button">✕</button>
+      </div>
+      <div id="runs-modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Confirm Modal -->
+  <div id="confirm-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div id="confirm-backdrop" class="modal-backdrop"></div>
+    <div class="modal-card sm">
+      <div class="modal-body">
+        <h2 id="confirm-title" style="margin-bottom:6px;">Confirm Action</h2>
+        <p id="confirm-message" class="small muted"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="confirm-cancel">Cancel</button>
+        <button type="button" class="btn danger" id="confirm-ok">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Bulk Action Toolbar -->
+  <div id="bulk-bar" class="bulk-bar hidden">
+    <span class="small"><strong id="bulk-count">0</strong> selected</span>
+    <select id="bulk-status-select">
+      <option value="">Set Stage...</option>
+      <option value="new">New</option>
+      <option value="contacted">Contacted</option>
+      <option value="replied">Replied</option>
+      <option value="meeting">Meeting</option>
+      <option value="won">Won</option>
+      <option value="lost">Lost</option>
+      <option value="do_not_contact">Do Not Contact</option>
+    </select>
+    <select id="bulk-assign-select">
+      <option value="">Assign Owner...</option>
+    </select>
+    <button type="button" class="btn sm primary" id="bulk-export-btn">Export Selected</button>
+    <button type="button" class="btn sm danger admin-only" id="bulk-delete-btn">Delete</button>
+    <button type="button" class="btn sm ghost" id="bulk-clear-btn" style="color:#cbd5e1;">Clear</button>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

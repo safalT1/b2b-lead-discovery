@@ -1,0 +1,6 @@
+# Optional: headless browser for JavaScript-heavy websites.
+# After install run:  playwright install chromium
+playwright
+# Optional: better person-name detection on team pages.
+# After install run:  python -m spacy download xx_ent_wiki_sm
+spacy
