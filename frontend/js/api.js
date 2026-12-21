@@ -1,5 +1,12 @@
-/** Fetch wrapper with JWT authentication and clean error handling. */
+/** Fetch wrapper with configurable API base URL, JWT authentication, and clean error handling. */
 import { state } from "./state.js";
+
+export function resolveApiUrl(path) {
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = (window.__LEADBOT_CONFIG__?.API_BASE_URL || "").replace(/\/+$/, "");
+  if (!base) return path;
+  return path.startsWith("/") ? `${base}${path}` : `${base}/${path}`;
+}
 
 export async function api(path, opts = {}) {
   const headers = Object.assign({}, opts.headers || {});
@@ -15,7 +22,7 @@ export async function api(path, opts = {}) {
 
   let res;
   try {
-    res = await fetch(path, fetchOpts);
+    res = await fetch(resolveApiUrl(path), fetchOpts);
   } catch {
     throw new Error("Unable to connect to the LeadBot API server.");
   }

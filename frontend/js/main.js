@@ -1,5 +1,5 @@
 /** Application Entry Point — Auth, Theme, Live Status, Modals, Router. */
-import { api } from "./api.js";
+import { api, resolveApiUrl } from "./api.js";
 import { closeDrawer } from "./components/drawer.js";
 import { initExportModal, openExportModal } from "./components/exportModal.js";
 import { closeExtractionModal, initExtractionModal, openExtractionModal } from "./components/extractionModal.js";
@@ -116,7 +116,7 @@ async function handleLogin(e) {
   btn.disabled = true;
   try {
     const fd = new FormData(e.target);
-    const res = await fetch("/api/auth/token", { method: "POST", body: new URLSearchParams(fd) });
+    const res = await fetch(resolveApiUrl("/api/auth/token"), { method: "POST", body: new URLSearchParams(fd) });
     if (!res.ok) {
       let msg = "Incorrect email or password";
       try {

@@ -1,0 +1,67 @@
+# Render Blueprint for GurkhaLabs LeadBot
+# Docs: https://render.com/docs/blueprint-spec
+#
+# One web service only. FastAPI serves the API and the HTML/CSS/JS frontend from the
+# same origin, so no static site, no CORS setup and no Redis / Celery worker are needed.
+# TASK_ALWAYS_EAGER=true runs crawl and discovery jobs in background threads inside the
+# API process, and the built-in scheduler replaces Celery Beat. This fits the free plan.
+#
+# External managed service required: Supabase PostgreSQL -> DATABASE_URL (Session Pooler,
+# port 5432, append ?sslmode=require).
+#
+# If you later need always-on workers (paid plan), add a Celery worker and beat service
+# with TASK_ALWAYS_EAGER=false and REDIS_URL pointing at a broker such as Upstash.
+#
+# Free plan note: the service sleeps after ~15 minutes without traffic. Scheduled
+# campaigns and running crawls pause while it sleeps and resume on the next request.
+
+services:
+  - type: web
+    name: gurkhalabs-leadbot
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install --upgrade pip && pip install -r backend/requirements.txt
+    startCommand: sh backend/scripts/start-api.sh
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: PYTHONPATH
+        value: /opt/render/project/src/backend
+      - key: ENVIRONMENT
+        value: production
+      - key: TASK_ALWAYS_EAGER
+        value: "true"
+      - key: API_WORKERS
+        value: "1"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: GEOAPIFY_API_KEY
+        sync: false
+      - key: GOOGLE_PLACES_API_KEY
+        sync: false
+      - key: USER_AGENT
+        value: "GurkhaLabs-LeadBot/1.0 (+mailto:gurkhalabs@gmail.com; business contact discovery; respects robots.txt)"
+      - key: RESPECT_ROBOTS_TXT
+        value: "true"
+      - key: VERIFY_EMAIL_MX
+        value: "true"
+      - key: MAX_PAGES_PER_SITE
+        value: "8"
+      - key: PER_DOMAIN_DELAY
+        value: "1.0"
+      - key: CRAWL_CONCURRENCY
+        value: "5"
+      - key: REQUEST_TIMEOUT
+        value: "15"
+      - key: REFRESH_AFTER_DAYS
+        value: "60"
+      - key: DIGEST_WEBHOOK_URL
+        sync: false

@@ -1,15 +1,27 @@
 """Application settings, loaded from environment variables / .env file."""
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated, Any
 
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 ROOT_DIR = BACKEND_DIR.parent
 _ENV_FILE = ROOT_DIR / ".env" if (ROOT_DIR / ".env").exists() else Path(".env")
+
+
+def normalize_database_url(url: str) -> str:
+    """Normalize PostgreSQL URLs (e.g. Supabase/Render) to use SQLAlchemy psycopg3 driver."""
+    raw = (url or "").strip()
+    if raw.startswith("postgres://"):
+        raw = "postgresql+psycopg://" + raw[len("postgres://") :]
+    elif raw.startswith("postgresql://"):
+        raw = "postgresql+psycopg://" + raw[len("postgresql://") :]
+    return raw
 
 
 class Settings(BaseSettings):
@@ -25,14 +37,42 @@ class Settings(BaseSettings):
     # If a worker dies, its unfinished tasks are redelivered after this many seconds.
     # Must be longer than the longest task (task_time_limit = 360s).
     celery_visibility_timeout: int = 900
+    # Optional explicit path to frontend static directory
     frontend_dir: str = ""
+    # Skip TLS certificate verification for rediss:// only if explicitly needed
+    redis_ssl_verify: bool = True
 
     # --- Security -----------------------------------------------------------
     secret_key: str = Field(default="change-me-in-production-please-32+chars")
     access_token_minutes: int = 60 * 12
     admin_email: str = "admin@example.com"
     admin_password: str = "admin12345"  # noqa: S105 - dev default; refused in production
-    cors_origins: list[str] = []
+    # NoDecode: the value may be empty or comma-separated, so our validator parses it.
+    cors_origins: Annotated[list[str], NoDecode] = []
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _normalize_db_url(cls, v: Any) -> str:
+        return normalize_database_url(str(v))
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, v: Any) -> list[str]:
+        if v is None or v == "":
+            return []
+        if isinstance(v, list):
+            return [str(item).strip().rstrip("/") for item in v if str(item).strip()]
+        if isinstance(v, str):
+            raw = v.strip()
+            if raw.startswith("["):
+                try:
+                    parsed = json.loads(raw)
+                    if isinstance(parsed, list):
+                        return [str(item).strip().rstrip("/") for item in parsed if str(item).strip()]
+                except json.JSONDecodeError:
+                    pass
+            return [part.strip().rstrip("/") for part in raw.split(",") if part.strip()]
+        return []
 
     # --- Crawler ------------------------------------------------------------
     user_agent: str = (
@@ -57,7 +97,7 @@ class Settings(BaseSettings):
     google_places_api_key: str = ""
     geoapify_api_key: str = ""  # Geoapify Places API key (free tier: 3000 req/day)
     # Public Overpass servers are often overloaded (504/429): we retry and fall back in this order.
-    overpass_urls: list[str] = [
+    overpass_urls: Annotated[list[str], NoDecode] = [
         "https://overpass-api.de/api/interpreter",
         "https://overpass.kumi.systems/api/interpreter",
         "https://overpass.private.coffee/api/interpreter",

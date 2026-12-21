@@ -87,6 +87,7 @@ def create_app() -> FastAPI:
             allow_credentials=True,
             allow_methods=["*"],
             allow_headers=["*"],
+            expose_headers=["Content-Disposition"],
         )
     for r in (auth.router, analytics.router, campaigns.router, leads.router, suppression.router, settings.router):
         app.include_router(r)
