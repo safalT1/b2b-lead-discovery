@@ -100,11 +100,23 @@ export const siteCls = (s) =>
 export function friendlyError(err) {
   const raw = String(err?.message || err || "");
   const low = raw.toLowerCase();
-  if (low.includes("connecterror") || low.includes("nodename nor servname") || low.includes("network error")) {
-    return "Network/DNS connection failed from the backend server. Ensure the server has internet access (run ./run-local.sh outside any offline sandbox).";
+  // A provider can be busy or block us; that is not the same as "no internet".
+  // Say what actually failed instead of blaming the whole server connection.
+  if (low.includes("overpass") || low.includes("openstreetmap")) {
+    return "OpenStreetMap is busy and did not answer. Try again in a minute, or add Wikidata or Geoapify as a second source.";
   }
-  if (low.includes("overpass") || low.includes("servers busy")) {
-    return "OpenStreetMap Overpass servers are temporarily busy. Try again or add Wikidata / Geoapify.";
+  if (low.includes("wikidata")) {
+    return "Wikidata did not answer. Try again later, or use OpenStreetMap or Geoapify.";
+  }
+  if (low.includes("geoapify")) {
+    return "Geoapify rejected the request. Check the Geoapify API key and the industry category in Settings, or use another source.";
+  }
+  if (low.includes("no discovery source") || low.includes("not configured")) {
+    return raw.length > 200 ? raw.slice(0, 200) + "..." : raw;
+  }
+  if (low.includes("connecterror") || low.includes("nodename nor servname") || low.includes("dns")
+      || low.includes("could not connect") || low.includes("network error")) {
+    return "The server could not reach the discovery provider (network or DNS). Check the server's outbound internet access, then try again.";
   }
   if (low.includes("already running")) {
     return "This extraction is already running. Wait for it to finish or click Reset.";

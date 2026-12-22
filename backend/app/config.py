@@ -74,6 +74,24 @@ class Settings(BaseSettings):
             return [part.strip().rstrip("/") for part in raw.split(",") if part.strip()]
         return []
 
+    @field_validator("overpass_urls", mode="before")
+    @classmethod
+    def _parse_overpass_urls(cls, v: Any) -> list[str]:
+        """Accept a JSON list or a comma-separated string from the environment."""
+        if v is None or v == "":
+            return []
+        if isinstance(v, list):
+            return [str(item).strip() for item in v if str(item).strip()]
+        raw = str(v).strip()
+        if raw.startswith("["):
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    return [str(item).strip() for item in parsed if str(item).strip()]
+            except json.JSONDecodeError:
+                pass
+        return [part.strip() for part in raw.split(",") if part.strip()]
+
     # --- Crawler ------------------------------------------------------------
     user_agent: str = (
         "LeadBot/1.0 (+https://example.com/bot; business contact discovery; respects robots.txt)"
@@ -96,16 +114,20 @@ class Settings(BaseSettings):
     # --- Discovery sources --------------------------------------------------
     google_places_api_key: str = ""
     geoapify_api_key: str = ""  # Geoapify Places API key (free tier: 3000 req/day)
-    # Public Overpass servers are often overloaded (504/429): we retry and fall back in this order.
+    # Public Overpass servers are often overloaded (502/504/429): we try each in order.
+    # overpass-api.de is authoritative but often at capacity, so the French mirror
+    # (same global data, much faster) goes first. Replacements were checked live:
+    # kumi.systems and private.coffee answer every query with a broken-database error.
     overpass_urls: Annotated[list[str], NoDecode] = [
+        "https://overpass.openstreetmap.fr/api/interpreter",
         "https://overpass-api.de/api/interpreter",
-        "https://overpass.kumi.systems/api/interpreter",
-        "https://overpass.private.coffee/api/interpreter",
     ]
     nominatim_url: str = "https://nominatim.openstreetmap.org/search"
     photon_url: str = "https://photon.komoot.io/api/"
     wikidata_url: str = "https://query.wikidata.org/sparql"
-    discovery_timeout: float = 60.0
+    discovery_timeout: float = 45.0
+    discovery_connect_timeout: float = 10.0  # fail fast when a host is unreachable
+    discovery_attempts: int = 2  # tries per provider/mirror, with backoff between them
 
     # --- Scheduling ---------------------------------------------------------
     refresh_after_days: int = 60

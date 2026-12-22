@@ -81,15 +81,18 @@ def test_email_with_fake_tld_and_role_labels():
 
 def test_overpass_falls_back_to_mirror(monkeypatch):
     monkeypatch.setattr("time.sleep", lambda s: None)
+    from app.config import get_settings
+
+    first, second = (httpx.URL(u).host for u in get_settings().overpass_urls[:2])
     hosts = []
 
     def handler(req):
         hosts.append(req.url.host)
-        if req.url.host == "overpass-api.de":
-            return httpx.Response(504, text="Gateway Timeout")
+        if req.url.host == first:
+            return httpx.Response(502, text="This Overpass API server is currently at capacity")
         return httpx.Response(200, json={"elements": [{"type": "node", "id": 1, "tags": {"name": "A", "website": "a.com"}}]})
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as c:
         out = OSMSource().discover(Target("t", [], "NP", None, None, 5, []), c)
     assert [o.website for o in out] == ["a.com"]
-    assert hosts == ["overpass-api.de", "overpass.kumi.systems"]
+    assert hosts == [first, second]

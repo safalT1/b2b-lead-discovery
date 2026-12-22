@@ -9,6 +9,7 @@ import time
 import httpx
 
 from app.config import get_settings
+from app.services.discovery import http
 from app.services.discovery.base import DiscoveredCompany, DiscoverySource, Target, dedupe
 
 log = logging.getLogger(__name__)
@@ -81,7 +82,8 @@ class OSMSource:
         else:
             return None
         try:
-            r = client.get(s.nominatim_url, params=params, headers={"User-Agent": s.user_agent}, timeout=20)
+            r = http.request(client, "GET", s.nominatim_url, params=params,
+                             headers={"User-Agent": s.user_agent}, timeout=20, attempts=s.discovery_attempts)
             r.raise_for_status()
             for item in r.json():
                 if item.get("osm_type") == "relation":
@@ -92,8 +94,9 @@ class OSMSource:
             if target.city and s.photon_url:
                 try:
                     q = f"{target.city} {target.country}".strip() if target.country else target.city
-                    pr = client.get(s.photon_url, params={"q": q, "limit": 5},
-                                    headers={"User-Agent": s.user_agent}, timeout=15)
+                    pr = http.request(client, "GET", s.photon_url, params={"q": q, "limit": 5},
+                                      headers={"User-Agent": s.user_agent}, timeout=15,
+                                      attempts=s.discovery_attempts)
                     if pr.status_code == 200:
                         for feat in pr.json().get("features", []):
                             props = feat.get("properties", {})
@@ -104,27 +107,39 @@ class OSMSource:
         return None
 
     def _overpass(self, client: httpx.Client, query: str) -> dict:
-        """POST the query, retrying transient failures (429/5xx/timeouts) across mirror servers."""
+        """POST the query to each mirror in turn, with retries and readable errors.
+
+        Overpass answers HTTP 200 with an HTML error page when its database is
+        broken, so a JSON body (with an ``elements`` key) is what counts as success.
+        """
         s = get_settings()
+        mirrors = [u for u in s.overpass_urls if u]
+        if not mirrors:
+            raise DiscoveryError("no OpenStreetMap (Overpass) servers are configured")
         errors: list[str] = []
-        for attempt, url in enumerate(s.overpass_urls * 2):  # each mirror up to twice
-            if attempt:
-                time.sleep(min(1.5 * attempt, 6))
-            try:
-                r = client.post(url, data={"data": query}, headers={"User-Agent": s.user_agent},
-                                timeout=s.discovery_timeout)
-            except httpx.HTTPError as e:
-                errors.append(f"{httpx.URL(url).host}: {type(e).__name__}")
-                continue
-            if r.status_code == 429 or r.status_code >= 500:
-                errors.append(f"{httpx.URL(url).host}: HTTP {r.status_code}")
-                continue
-            r.raise_for_status()
-            try:
-                return r.json()
-            except ValueError:  # Overpass returns an HTML/XML error page on query timeouts
-                errors.append(f"{httpx.URL(url).host}: invalid response")
-        raise DiscoveryError("all OpenStreetMap servers busy, try again later (" + "; ".join(errors[-3:]) + ")")
+        attempts = max(int(s.discovery_attempts), 1)
+        for round_no in range(attempts):
+            for url in mirrors:
+                host = httpx.URL(url).host
+                try:
+                    r = http.request(client, "POST", url, data={"data": query},
+                                     headers={"User-Agent": s.user_agent},
+                                     timeout=s.discovery_timeout, attempts=1)
+                except httpx.TransportError as e:
+                    errors.append(f"{host}: {http.describe_exception(e)}")
+                    continue
+                data = http.json_body(r)
+                if data is not None and "elements" in data:
+                    return data
+                if r.status_code in http.TRANSIENT_STATUS:
+                    errors.append(f"{host}: HTTP {r.status_code} (server busy)")
+                else:
+                    errors.append(f"{host}: {http.error_text(r, 120)}")
+            if round_no + 1 < attempts and errors:
+                time.sleep(http.backoff_delay(round_no))
+        raise DiscoveryError(
+            "no OpenStreetMap server could answer (" + "; ".join(errors[:4]) + ")"
+        )
 
     def build_query(self, area_id: int | None, target: Target, limit: int) -> str:
         if area_id is not None:
@@ -144,7 +159,10 @@ class OSMSource:
             if not kw or target.industry:
                 for sel in selectors:
                     clauses.append(f"nwr{sel}{web_tag}(area.a);")
-        return f"[out:json][timeout:55];{area}({''.join(clauses)});out tags center {int(limit * 2)};"
+        # Keep the server-side budget below our client timeout so it answers us
+        # with an error instead of leaving the connection hanging.
+        server_timeout = max(10, int(min(get_settings().discovery_timeout - 15, 30)))
+        return f"[out:json][timeout:{server_timeout}];{area}({''.join(clauses)});out tags center {int(limit * 2)};"
 
     def discover(self, target: Target, client: httpx.Client) -> list[DiscoveredCompany]:
         area_id = None
@@ -207,10 +225,11 @@ class GooglePlacesSource:
             body["regionCode"] = target.country.upper()
         out: list[DiscoveredCompany] = []
         for _ in range(3):  # API returns max 60 results (3 pages) per query
-            r = client.post(self.URL, json=body, headers=headers, timeout=s.discovery_timeout)
+            r = http.request(client, "POST", self.URL, json=body, headers=headers,
+                             timeout=s.discovery_timeout, attempts=s.discovery_attempts)
             if r.status_code >= 400:
-                raise DiscoveryError(f"Google Places error {r.status_code}: {r.text[:200]}")
-            data = r.json()
+                raise DiscoveryError(f"Google Places error {r.status_code}: {http.error_text(r, 160)}")
+            data = http.json_body(r) or {}
             for p in data.get("places", []):
                 if not p.get("websiteUri"):
                     continue
@@ -246,7 +265,9 @@ GEOAPIFY_INDUSTRY_CATEGORIES: dict[str, list[str]] = {
     "IT & Software": ["office.company", "office.government"],
     "Marketing & Advertising": ["office.company"],
     "Finance & Accounting": ["office.financial", "office.insurance"],
-    "Healthcare": ["healthcare.hospital", "healthcare.clinic", "healthcare.pharmacy", "healthcare.dentist"],
+    # Geoapify has no "healthcare.clinic": the valid id is "clinic_or_praxis".
+    "Healthcare": ["healthcare.hospital", "healthcare.clinic_or_praxis", "healthcare.pharmacy",
+                   "healthcare.dentist"],
     "Education": ["education.school", "education.college", "education.university"],
     "Hospitality & Travel": ["accommodation.hotel", "accommodation.guest_house", "service.travel_agency"],
     "Retail & E-commerce": ["commercial.shopping_mall", "commercial.supermarket", "commercial"],
@@ -289,7 +310,8 @@ class GeoapifySource:
         if target.country:
             params["filter"] = f"countrycode:{target.country.lower()}"
         try:
-            r = client.get(self.GEOCODE_URL, params=params, timeout=30)
+            r = http.request(client, "GET", self.GEOCODE_URL, params=params, timeout=30,
+                             attempts=get_settings().discovery_attempts)
             r.raise_for_status()
             results = r.json().get("results", [])
             if not results:
@@ -322,8 +344,7 @@ class GeoapifySource:
         lat, lon, radius = loc
 
         # --- build category list ---
-        categories = GEOAPIFY_INDUSTRY_CATEGORIES.get(target.industry or "", DEFAULT_GEOAPIFY_CATEGORIES)
-        categories_str = ",".join(categories)
+        categories = list(GEOAPIFY_INDUSTRY_CATEGORIES.get(target.industry or "", DEFAULT_GEOAPIFY_CATEGORIES))
 
         # --- keyword filter (name prefix / text search not available in basic places;
         #     we filter by keyword in the name/categories post-fetch if keywords are set) ---
@@ -335,22 +356,31 @@ class GeoapifySource:
         max_pages = 10
 
         for _page in range(max_pages):
+            if not categories:
+                raise DiscoveryError("Geoapify rejected every configured category for this industry")
             params: dict = {
-                "categories": categories_str,
+                "categories": ",".join(categories),
                 "filter": f"circle:{lon},{lat},{int(radius)}",
                 "limit": limit_per_page,
                 "offset": offset,
                 "apiKey": api_key,
             }
             try:
-                r = client.get(self.URL, params=params, timeout=s.discovery_timeout)
-                if r.status_code >= 400:
-                    raise DiscoveryError(f"Geoapify Places error {r.status_code}: {r.text[:200]}")
-                data = r.json()
-            except DiscoveryError:
-                raise
-            except httpx.HTTPError as e:
-                raise DiscoveryError(f"Geoapify HTTP error: {e}") from e
+                r = http.request(client, "GET", self.URL, params=params, timeout=s.discovery_timeout,
+                                 attempts=s.discovery_attempts)
+            except httpx.TransportError as e:
+                raise DiscoveryError(f"Geoapify {http.describe_exception(e)}") from e
+            if r.status_code >= 400:
+                # One unknown category id makes the whole call fail: drop it and retry.
+                bad = re.search(r'Category \\?"([^"\\]+)\\?" is not supported', r.text or "")
+                if r.status_code == 400 and bad and bad.group(1) in categories:
+                    log.warning("Geoapify rejected category %r; retrying without it", bad.group(1))
+                    categories = [c for c in categories if c != bad.group(1)]
+                    continue
+                raise DiscoveryError(f"Geoapify Places error {r.status_code}: {http.error_text(r, 160)}")
+            data = http.json_body(r)
+            if data is None:
+                raise DiscoveryError("Geoapify returned an invalid response")
 
             features = data.get("features", [])
             if not features:
@@ -414,62 +444,71 @@ class WikidataSource:
     def is_configured(self) -> bool:
         return True
 
+    # Wikidata item ids for "business", "enterprise" and "company".
+    COMPANY_CLASSES = ("wd:Q4830453", "wd:Q6881511", "wd:Q783794")
+
+    def build_query(self, target: Target, limit: int) -> str:
+        """Cheap SPARQL: country + website + company class, labels by OPTIONAL.
+
+        The old query walked ``wdt:P31/wdt:P279*`` and used the label service for
+        every row. That took over a minute — the WDQS gateway answered 502 or
+        dropped the connection — so the query now stays within a few seconds.
+        """
+        country_code = _sparql_escape((target.country or "").strip().upper())
+        if not country_code:
+            raise DiscoveryError("Wikidata discovery needs a country")
+        classes = " ".join(self.COMPANY_CLASSES)
+        return f"""
+SELECT ?item ?itemLabel ?website ?hqLabel WHERE {{
+  ?country wdt:P297 "{country_code}" .
+  ?item wdt:P17 ?country ;
+        wdt:P856 ?website ;
+        wdt:P31 ?type .
+  VALUES ?type {{ {classes} }}
+  OPTIONAL {{ ?item rdfs:label ?itemLabel . FILTER(LANG(?itemLabel) = "en") }}
+  OPTIONAL {{ ?item wdt:P159 ?hq . ?hq rdfs:label ?hqLabel . FILTER(LANG(?hqLabel) = "en") }}
+}}
+LIMIT {int(limit)}
+""".strip()
+
     def discover(self, target: Target, client: httpx.Client) -> list[DiscoveredCompany]:
         s = get_settings()
-        filters: list[str] = []
         country_code = (target.country or "").strip().upper()
-        if country_code:
-            filters.append(f'?item wdt:P17 ?country . ?country wdt:P297 "{_sparql_escape(country_code)}" .')
-        if target.city:
-            city_esc = _sparql_escape(target.city.lower())
-            filters.append(
-                "?item wdt:P159 ?hq . ?hq rdfs:label ?hqLabel . "
-                f'FILTER(LANG(?hqLabel) = "en" && CONTAINS(LCASE(STR(?hqLabel)), "{city_esc}"))'
-            )
-
+        # Filtering happens here, in Python: SPARQL text filters force full scans
+        # of every label and were the slowest part of the old query.
         kw_terms = [k.strip().lower() for k in target.keywords if k and k.strip()]
         if not kw_terms and target.industry:
             kw_terms = [w.strip().lower() for w in re.split(r"[&,/]+", target.industry) if len(w.strip()) > 2]
+        city_term = (target.city or "").strip().lower()
 
-        kw_filter = ""
-        if kw_terms:
-            checks = " || ".join(
-                f'CONTAINS(LCASE(STR(?itemLabel)), "{_sparql_escape(k)}")'
-                f' || CONTAINS(LCASE(STR(COALESCE(?indLabel, ""))), "{_sparql_escape(k)}")'
-                for k in kw_terms[:4]
-            )
-            kw_filter = f"FILTER({checks})"
-
-        limit = min(max(int(target.max_results * 2), 20), 250)
-        sparql = f"""
-SELECT DISTINCT ?item ?itemLabel ?website ?hqLabel WHERE {{
-  ?item wdt:P31/wdt:P279* wd:Q4830453 ;
-        wdt:P856 ?website .
-  {" ".join(filters)}
-  OPTIONAL {{ ?item wdt:P452 ?ind . ?ind rdfs:label ?indLabel . FILTER(LANG(?indLabel) = "en") }}
-  OPTIONAL {{ ?item wdt:P159 ?hqCity . ?hqCity rdfs:label ?hqLabel . FILTER(LANG(?hqLabel) = "en") }}
-  SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en". }}
-  {kw_filter}
-}}
-LIMIT {limit}
-""".strip()
-
-        r = client.get(
+        limit = min(max(int(target.max_results * 20), 200), 800)
+        sparql = self.build_query(target, limit)
+        r = http.request(
+            client,
+            "GET",
             s.wikidata_url,
             params={"query": sparql, "format": "json"},
             headers={"User-Agent": s.user_agent, "Accept": "application/sparql-results+json"},
-            timeout=min(s.discovery_timeout, 45.0),
+            timeout=min(s.discovery_timeout, 40.0),
+            attempts=s.discovery_attempts,
         )
-        if r.status_code >= 400:
-            raise DiscoveryError(f"Wikidata SPARQL error {r.status_code}")
-        data = r.json()
+        data = http.json_body(r)
+        if r.status_code >= 400 or data is None:
+            reason = f"HTTP {r.status_code}" if r.status_code >= 400 else "invalid response"
+            raise DiscoveryError(f"Wikidata SPARQL {reason}")
         out: list[DiscoveredCompany] = []
         for row in data.get("results", {}).get("bindings", []):
             web = (row.get("website") or {}).get("value")
             if not web:
                 continue
             name = (row.get("itemLabel") or {}).get("value")
-            city = (row.get("hqLabel") or {}).get("value") or target.city
+            hq = (row.get("hqLabel") or {}).get("value")
+            label = (name or "").lower()
+            if kw_terms and not any(k in label for k in kw_terms):
+                continue
+            if city_term and hq and city_term not in hq.lower():
+                continue
+            city = hq or target.city
             ref = (row.get("item") or {}).get("value", "").rsplit("/", 1)[-1] or None
             out.append(
                 DiscoveredCompany(
@@ -500,8 +539,12 @@ def run_discovery(source_names: list[str], target: Target, client: httpx.Client 
     if client is None:
         from app.services import fetcher
 
-        client = httpx.Client(timeout=get_settings().discovery_timeout, follow_redirects=True,
-                              transport=fetcher.TRANSPORT_OVERRIDE)
+        s = get_settings()
+        client = httpx.Client(
+            timeout=httpx.Timeout(s.discovery_timeout, connect=s.discovery_connect_timeout),
+            follow_redirects=True,
+            transport=fetcher.TRANSPORT_OVERRIDE,
+        )
     items: list[DiscoveredCompany] = []
     errors: list[str] = []
     try:
@@ -513,9 +556,13 @@ def run_discovery(source_names: list[str], target: Target, client: httpx.Client 
             if not src.is_configured():
                 errors.append(f"source '{name}' is not configured")
                 continue
+            # One broken provider must never stop the others or the run itself.
             try:
                 items.extend(src.discover(target, client))
-            except (DiscoveryError, httpx.HTTPError, ValueError) as e:
+            except httpx.TransportError as e:
+                log.warning("discovery source %s failed: %s", name, e)
+                errors.append(f"{name}: {http.describe_exception(e)}")
+            except Exception as e:  # noqa: BLE001 - isolate every provider failure
                 log.warning("discovery source %s failed: %s", name, e)
                 errors.append(f"{name}: {str(e)[:200]}")
     finally:

@@ -13,7 +13,7 @@ from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font, PatternFill
 from types import SimpleNamespace
 
-from sqlalchemy import Select, String, and_, cast, func, literal, literal_column, or_, select
+from sqlalchemy import Boolean, Float, Select, String, and_, cast, func, literal, literal_column, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, load_only, selectinload
 
@@ -235,14 +235,22 @@ def list_leads(
 
 
 def _load_relations(db: Session, ids: list[int]):
-    """Contacts and people for the listed companies in ONE round trip."""
-    empty = cast(literal(None), String)
+    """Contacts and people for the listed companies in ONE round trip.
+
+    The NULL placeholders must carry the same SQL types as the contact columns
+    (float for confidence, boolean for verified). PostgreSQL refuses a UNION of
+    double precision and varchar, which made /api/leads fail with HTTP 500.
+    """
+    empty_str = cast(literal(None), String)
+    empty_float = cast(literal(None), Float)
+    empty_bool = cast(literal(None), Boolean)
     contacts = select(
         literal_column("'c'").label("kind"), Contact.company_id, Contact.type, Contact.value,
-        Contact.label, Contact.confidence, Contact.verified, empty.label("name"), empty.label("role"),
+        Contact.label, Contact.confidence, Contact.verified, empty_str.label("name"), empty_str.label("role"),
     ).where(Contact.company_id.in_(ids))
     people = select(
-        literal_column("'p'").label("kind"), Person.company_id, empty, empty, empty, empty, empty,
+        literal_column("'p'").label("kind"), Person.company_id,
+        empty_str, empty_str, empty_str, empty_float, empty_bool,
         Person.name, Person.role,
     ).where(Person.company_id.in_(ids))
     return db.execute(contacts.union_all(people)).all()
