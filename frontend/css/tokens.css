@@ -1,5 +1,6 @@
 /* Gurkha Labs LeadBot Design Tokens — Linear / Stripe / Vercel aesthetic */
 :root {
+  color-scheme: light; /* native selects, scrollbars and date pickers follow the theme */
   --font-sans: "Inter", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-display: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -53,11 +54,12 @@
   --info-border: #bfdbfe;
 
   /* Radii & Shadows */
-  --r-xs: 5px;
-  --r-sm: 7px;
-  --r-md: 10px;
-  --r-lg: 14px;
-  --r-xl: 18px;
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --focus-ring: 0 0 0 3px var(--accent-soft);
   --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
   --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
   --shadow-md: 0 8px 24px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
@@ -66,6 +68,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --accent: #fb923c;
   --accent-hover: #f97316;
   --accent-soft: rgba(251, 146, 60, 0.14);

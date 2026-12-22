@@ -284,7 +284,9 @@ export async function loadLeads({ quiet = false } = {}) {
     renderTable(data);
   } catch (err) {
     if (wrap) {
-      wrap.innerHTML = `<div class="empty-state"><h3>Could not load leads</h3><p class="small">${esc(friendlyError(err))}</p>
+      wrap.innerHTML = `<div class="empty-state"><div class="empty-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        </div><h3>Could not load leads</h3><p class="small">${esc(friendlyError(err))}</p>
         <button class="btn primary" id="leads-retry">Try Again</button></div>`;
       $("#leads-retry")?.addEventListener("click", () => loadLeads());
     }
@@ -367,6 +369,9 @@ function renderTable(data) {
   if (!data.items || !data.items.length) {
     wrap.innerHTML = `
       <div class="empty-state">
+        <div class="empty-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>
+        </div>
         <h3>No leads match your filters</h3>
         <p class="small" style="margin-bottom:14px;">Adjust your filters or launch a new extraction campaign.</p>
         <button class="btn primary" id="empty-new-ext">+ New Extraction</button>

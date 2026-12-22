@@ -55,7 +55,7 @@ export async function viewSuppression() {
       ${
         list.length
           ? `<div class="table-scroll">
-              <table>
+              <table class="stack-on-mobile">
                 <thead>
                   <tr>
                     <th>Value</th>
@@ -70,13 +70,13 @@ export async function viewSuppression() {
                     .map(
                       (s) => `
                     <tr>
-                      <td class="mono"><strong>${esc(s.value)}</strong></td>
-                      <td><span class="badge ${s.kind === "domain" ? "accent" : ""}">${s.kind === "domain" ? "Domain" : "Email"}</span></td>
-                      <td class="small">${esc(s.reason || "Opt-out")}</td>
-                      <td class="small muted">${fmtDate(s.created_at)}</td>
+                      <td data-label="Value" class="mono"><strong>${esc(s.value)}</strong></td>
+                      <td data-label="Type"><span class="badge ${s.kind === "domain" ? "accent" : ""}">${s.kind === "domain" ? "Domain" : "Email"}</span></td>
+                      <td data-label="Reason" class="small">${esc(s.reason || "Opt-out")}</td>
+                      <td data-label="Added" class="small muted">${fmtDate(s.created_at)}</td>
                       ${
                         can("admin")
-                          ? `<td><button class="btn sm danger-outline" data-rm-supp="${s.id}">Remove</button></td>`
+                          ? `<td data-label="Action"><button class="btn sm danger-outline" data-rm-supp="${s.id}">Remove</button></td>`
                           : ""
                       }
                     </tr>`
@@ -85,7 +85,12 @@ export async function viewSuppression() {
                 </tbody>
               </table>
              </div>`
-          : `<div class="empty-state"><p class="small">No suppressed emails or domains.</p></div>`
+          : `<div class="empty-state">
+               <div class="empty-icon">
+                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+               </div>
+               <p class="small">No suppressed emails or domains.</p>
+             </div>`
       }
     </div>
   `;

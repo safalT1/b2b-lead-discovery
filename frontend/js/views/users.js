@@ -64,7 +64,7 @@ export async function viewUsers() {
         <strong>Workspace Users (${state.users.length})</strong>
       </div>
       <div class="table-scroll">
-        <table>
+        <table class="stack-on-mobile">
           <thead>
             <tr>
               <th>Member</th>
@@ -81,25 +81,25 @@ export async function viewUsers() {
                 const isMe = u.id === state.me.id;
                 return `
                 <tr>
-                  <td>
-                    <strong>${esc(u.full_name || "Team Member")}</strong>
-                    ${isMe ? `<span class="badge accent" style="margin-left:6px;">You</span>` : ""}
+                  <td data-label="Member">
+                    <span><strong>${esc(u.full_name || "Team Member")}</strong>
+                    ${isMe ? `<span class="badge accent" style="margin-left:6px;">You</span>` : ""}</span>
                   </td>
-                  <td class="mono small">${esc(u.email)}</td>
-                  <td>
+                  <td data-label="Email" class="mono small">${esc(u.email)}</td>
+                  <td data-label="Role">
                     ${
                       isMe
                         ? `<span class="badge">${esc(u.role)}</span>`
-                        : `<select class="select user-role-sel" data-uid="${u.id}" style="width:auto;padding:4px 8px;font-size:12px;">
+                        : `<select class="select user-role-sel" data-uid="${u.id}" aria-label="Role for ${esc(u.email)}" style="width:auto;padding:4px 8px;font-size:12px;">
                             <option value="sales" ${u.role === "sales" ? "selected" : ""}>sales</option>
                             <option value="viewer" ${u.role === "viewer" ? "selected" : ""}>viewer</option>
                             <option value="admin" ${u.role === "admin" ? "selected" : ""}>admin</option>
                            </select>`
                     }
                   </td>
-                  <td><span class="badge ${u.is_active ? "ok" : "bad"}">${u.is_active ? "Active" : "Deactivated"}</span></td>
-                  <td class="small muted">${fmtDate(u.created_at)}</td>
-                  <td>
+                  <td data-label="Status"><span class="badge ${u.is_active ? "ok" : "bad"}">${u.is_active ? "Active" : "Deactivated"}</span></td>
+                  <td data-label="Joined" class="small muted">${fmtDate(u.created_at)}</td>
+                  <td data-label="Actions">
                     ${
                       !isMe
                         ? `<button class="btn sm ${u.is_active ? "danger-outline" : ""}" data-toggle-user="${u.id}" data-active="${u.is_active}">

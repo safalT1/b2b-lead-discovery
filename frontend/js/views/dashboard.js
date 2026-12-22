@@ -6,7 +6,6 @@ import { $, esc, fmtRelative, friendlyError, friendlyStatus } from "../utils.js"
 import { renderDonutChart, renderTrendChart } from "../components/charts.js";
 import { openLeadDrawer } from "../components/drawer.js";
 import { openExportModal } from "../components/exportModal.js";
-import { openExtractionModal } from "../components/extractionModal.js";
 import { toast } from "../components/toast.js";
 
 let dashSignature = "";
@@ -59,7 +58,6 @@ export async function viewDashboard() {
       </div>
       <div class="page-actions">
         <button class="btn" id="dash-export-btn">Export Leads</button>
-        ${can("sales") ? `<button class="btn primary" id="dash-new-ext-btn">+ New Extraction</button>` : ""}
       </div>
     </div>
 
@@ -326,11 +324,6 @@ export async function viewDashboard() {
 
   // Interactive click handlers
   $("#dash-export-btn")?.addEventListener("click", () => openExportModal());
-  $("#dash-new-ext-btn")?.addEventListener("click", () =>
-    openExtractionModal(null, () => {
-      location.hash = "#/campaigns";
-    })
-  );
 
   $("#dash-pipeline-bars")?.querySelectorAll("[data-bar-key]").forEach((row) => {
     row.onclick = () => {

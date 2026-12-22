@@ -487,16 +487,6 @@
   filter: brightness(0.97);
 }
 
-.kbd-hint {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: var(--bg-subtle);
-  color: var(--muted);
-}
-
 /* Main Content */
 main#main {
   padding: 24px;
@@ -554,16 +544,26 @@ body.no-scroll { overflow: hidden; }
   margin-bottom: 20px;
   flex-wrap: wrap;
 }
+.page-header h1 {
+  font-size: 22px;
+  letter-spacing: -0.03em;
+}
 .page-header p {
   color: var(--muted);
   font-size: 13px;
-  margin: 4px 0 0;
+  margin: 5px 0 0;
+  max-width: 68ch;
 }
 .page-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+/* On desktop the sidebar already offers "New Extraction"; avoid a second copy. */
+@media (min-width: 961px) {
+  .hide-on-desktop { display: none !important; }
 }
 
 .sidebar-backdrop {
@@ -641,13 +641,12 @@ body.no-scroll { overflow: hidden; }
 @media (max-width: 700px) {
   .topbar { height: 52px; gap: 8px; }
   .topbar-title { font-size: 13.5px; }
-  .topbar-extra, .kbd-hint, .topbar-desktop-only { display: none !important; }
   .live-pill { padding: 4px 8px; font-size: 11px; }
   main#main { padding: 12px 12px calc(20px + env(safe-area-inset-bottom)); }
   .page-header { gap: 10px; }
   .page-header p { font-size: 12.5px; }
-  .page-actions { width: 100%; }
-  .page-actions .btn { flex: 1 1 auto; }
+  .page-actions { width: 100%; justify-content: flex-start; gap: 8px; }
+  .page-actions .btn { flex: 0 1 auto; }
   .content-grid-2 { grid-template-columns: 1fr; }
   .card-head { flex-wrap: wrap; }
   .toolbar-row { gap: 8px; }

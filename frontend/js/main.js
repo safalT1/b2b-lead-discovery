@@ -187,14 +187,6 @@ function initShell() {
       route();
     })
   );
-  $("#topbar-new-ext")?.addEventListener("click", () =>
-    openExtractionModal(null, () => {
-      location.hash = "#/campaigns";
-      route();
-    })
-  );
-  $("#topbar-export-btn")?.addEventListener("click", () => openExportModal());
-
   initExtractionModal(() => {
     if (state.activeView === "campaigns") route();
     else if (state.activeView === "leads") loadLeads();

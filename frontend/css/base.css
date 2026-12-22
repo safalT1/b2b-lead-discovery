@@ -103,11 +103,30 @@ code {
   text-decoration: none;
 }
 
-.btn.primary {
-  background: var(--accent);
-  color: #ffffff;
+.btn:active { transform: translateY(0.5px); }
+
+/* Clear keyboard focus without boxing every mouse click. */
+.btn:focus-visible,
+.btn-icon:focus-visible,
+.nav-link:focus-visible,
+.pill-tab:focus-visible,
+.preset-pill:focus-visible,
+a:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
   border-color: var(--accent);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+.btn.primary {
+  background: linear-gradient(180deg, #fb8b3c 0%, var(--accent) 100%);
+  color: #ffffff;
+  border-color: var(--accent-hover);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 .btn.primary:hover {
@@ -199,8 +218,13 @@ code {
 }
 
 /* Inputs */
+/* `input:not([type])` matters: the extraction form has inputs without a type
+   attribute, which otherwise keep the browser's white default background. */
 .input, .select, .textarea,
-input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="search"], input[type="url"], select, textarea {
+input:not([type]),
+input[type="text"], input[type="email"], input[type="password"], input[type="number"],
+input[type="search"], input[type="url"], input[type="tel"], input[type="date"],
+input[type="datetime-local"], select, textarea {
   font-family: var(--font-sans);
   font-size: 13px;
   color: var(--text);
@@ -385,8 +409,9 @@ input[type="checkbox"], input[type="radio"] {
   .btn { min-height: 40px; padding: 9px 14px; font-size: 13.5px; }
   .btn.sm { min-height: 34px; padding: 6px 11px; font-size: 12.5px; }
   .btn-icon { width: 38px; height: 38px; }
+  input:not([type]),
   input[type="text"], input[type="email"], input[type="password"], input[type="number"],
-  input[type="search"], input[type="url"], select {
+  input[type="search"], input[type="url"], input[type="tel"], select {
     min-height: 42px;
     font-size: 16px; /* stops iOS Safari from zooming the page on focus */
   }
