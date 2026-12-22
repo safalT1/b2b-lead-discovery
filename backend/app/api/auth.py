@@ -13,6 +13,7 @@ from app.security import (
     create_access_token,
     get_current_user,
     hash_password,
+    invalidate_user_cache,
     require_role,
     verify_password,
 )
@@ -48,6 +49,7 @@ def create_user(body: UserCreate, db: Session = Depends(get_db), _: User = Depen
     db.add(u)
     db.commit()
     db.refresh(u)
+    invalidate_user_cache()
     return u
 
 
@@ -69,4 +71,5 @@ def update_user(user_id: int, body: UserUpdate, db: Session = Depends(get_db),
         u.is_active = body.is_active
     db.commit()
     db.refresh(u)
+    invalidate_user_cache(user_id)
     return u

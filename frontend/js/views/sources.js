@@ -1,5 +1,6 @@
 /** Discovery Sources & Field Capability Matrix View. */
-import { api } from "../api.js";
+import { apiCached } from "../api.js";
+import { skeletonPage } from "../components/loading.js";
 import { can, state } from "../state.js";
 import { $, esc } from "../utils.js";
 import { openExtractionModal } from "../components/extractionModal.js";
@@ -14,10 +15,14 @@ function capabilityBadge(mode) {
 }
 
 export async function viewSources() {
+  const main = $("#main");
+  const token = state.viewToken;
+  main.innerHTML = skeletonPage({ kpis: 0, cards: 4 });
   const [sources, fieldsResp] = await Promise.all([
-    api("/api/settings/sources"),
-    api("/api/settings/fields"),
+    apiCached("/api/settings/sources", 120000),
+    apiCached("/api/settings/fields", 60000),
   ]);
+  if (token !== state.viewToken) return;
   const defs = fieldsResp.definitions || state.fieldDefs || [];
 
   $("#main").innerHTML = `

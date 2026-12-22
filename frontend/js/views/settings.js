@@ -1,12 +1,17 @@
 /** Data Settings & Field Configuration View. */
-import { api } from "../api.js";
+import { api, apiCached } from "../api.js";
+import { skeletonPage } from "../components/loading.js";
 import { mapFieldIdToTableCol, state, storeSet } from "../state.js";
 import { $, $$, esc, friendlyError } from "../utils.js";
 import { showConfirm } from "../components/modal.js";
 import { toast } from "../components/toast.js";
 
 export async function viewSettings() {
-  const res = await api("/api/settings/fields");
+  const main = $("#main");
+  const token = state.viewToken;
+  if (!state.fieldDefs.length) main.innerHTML = skeletonPage({ kpis: 3, cards: 3 });
+  const res = await apiCached("/api/settings/fields", 60000);
+  if (token !== state.viewToken) return;
   state.fieldDefs = res.definitions || [];
   state.fieldConfig = {
     collection_fields: res.collection_fields || [],

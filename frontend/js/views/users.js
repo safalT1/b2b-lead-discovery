@@ -1,5 +1,6 @@
 /** Admin Team Members Management View. */
-import { api } from "../api.js";
+import { api, apiCached } from "../api.js";
+import { skeletonPage } from "../components/loading.js";
 import { state } from "../state.js";
 import { $, $$, esc, fmtDate, friendlyError } from "../utils.js";
 import { showConfirm } from "../components/modal.js";
@@ -10,7 +11,11 @@ export async function viewUsers() {
     location.hash = "#/dashboard";
     return;
   }
-  state.users = await api("/api/users");
+  const main = $("#main");
+  const token = state.viewToken;
+  main.innerHTML = skeletonPage({ kpis: 0, cards: 2 });
+  state.users = await apiCached("/api/users", 60000);
+  if (token !== state.viewToken) return;
 
   $("#main").innerHTML = `
     <div class="page-header">
@@ -38,7 +43,7 @@ export async function viewUsers() {
         </label>
         <label class="field">
           <span class="field-label">Password <span class="req">*</span></span>
-          <input name="password" type="password" minlength="8" required placeholder="Minimum 8 characters">
+          <input name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="Minimum 8 characters">
         </label>
         <label class="field">
           <span class="field-label">Role</span>

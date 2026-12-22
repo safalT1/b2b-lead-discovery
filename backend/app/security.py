@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import bcrypt
 import jwt
@@ -11,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.cache import get_or_set, invalidate
 from app.config import get_settings
 from app.db import get_db
 from app.models import Role, User
@@ -54,10 +56,35 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         user_id = int(payload["sub"])
     except (jwt.PyJWTError, KeyError, ValueError):
         raise creds_exc from None
-    user = db.get(User, user_id)
+    # One round trip per request to fetch the user adds ~175 ms against a remote
+    # Supabase database, so cache a plain snapshot briefly. Write endpoints that
+    # change a user call ``invalidate_user_cache`` to make it effective at once.
+    user = get_or_set(f"user:{user_id}", 30.0, lambda: _user_snapshot(db.get(User, user_id)))
     if user is None or not user.is_active:
+        invalidate(f"user:{user_id}")
         raise creds_exc
-    return user
+    return user  # type: ignore[return-value]
+
+
+def _user_snapshot(user: User | None) -> SimpleNamespace | None:
+    """Detached copy of the user fields the API needs (safe to cache and share)."""
+    if user is None:
+        return None
+    return SimpleNamespace(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        role=user.role,
+        is_active=user.is_active,
+    )
+
+
+def invalidate_user_cache(user_id: int | None = None) -> None:
+    """Drop the cached user record after a profile, role or password change."""
+    if user_id is None:
+        invalidate("user:")
+    else:
+        invalidate(f"user:{user_id}")
 
 
 _ROLE_RANK = {Role.viewer.value: 0, Role.sales.value: 1, Role.admin.value: 2}

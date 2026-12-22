@@ -1,12 +1,17 @@
 /** Suppression / Opt-out Management View. */
-import { api } from "../api.js";
-import { can } from "../state.js";
+import { api, apiCached } from "../api.js";
+import { skeletonPage } from "../components/loading.js";
+import { can, state } from "../state.js";
 import { $, $$, esc, fmtDate, friendlyError } from "../utils.js";
 import { showConfirm } from "../components/modal.js";
 import { toast } from "../components/toast.js";
 
 export async function viewSuppression() {
-  const list = await api("/api/suppression");
+  const main = $("#main");
+  const token = state.viewToken;
+  main.innerHTML = skeletonPage({ kpis: 0, cards: 2 });
+  const list = await apiCached("/api/suppression", 30000);
+  if (token !== state.viewToken) return;
 
   $("#main").innerHTML = `
     <div class="page-header">

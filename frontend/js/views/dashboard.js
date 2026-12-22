@@ -1,5 +1,6 @@
 /** Executive SaaS Dashboard powered by real backend analytics. */
-import { api } from "../api.js";
+import { api, apiCached } from "../api.js";
+import { skeletonPage } from "../components/loading.js";
 import { can, state } from "../state.js";
 import { $, esc, fmtRelative, friendlyError, friendlyStatus } from "../utils.js";
 import { renderDonutChart, renderTrendChart } from "../components/charts.js";
@@ -8,6 +9,8 @@ import { openExportModal } from "../components/exportModal.js";
 import { openExtractionModal } from "../components/extractionModal.js";
 import { toast } from "../components/toast.js";
 
+let dashSignature = "";
+
 function renderBars(entries, colorClass = "", onClick = null) {
   if (!entries.length) return `<p class="muted small">No data yet.</p>`;
   const max = Math.max(1, ...entries.map(([, v]) => v));
@@ -15,7 +18,7 @@ function renderBars(entries, colorClass = "", onClick = null) {
     .map(
       ([key, val]) => `
       <div class="bar-row" ${onClick ? `data-bar-key="${esc(key)}"` : ""}>
-        <span class="bar-name" title="${esc(key)}">${esc(friendlyStatus(key))}</span>
+        <span class="bar-name" title="${esc(key)}">${friendlyStatus(key)}</span>
         <span class="bar-track"><span class="bar-fill ${colorClass}" style="width:${Math.round((val / max) * 100)}%"></span></span>
         <span class="bar-count">${val.toLocaleString()}</span>
       </div>`
@@ -25,10 +28,21 @@ function renderBars(entries, colorClass = "", onClick = null) {
 
 export async function viewDashboard() {
   const main = $("#main");
+  const token = state.viewToken;
+  // Paint a skeleton first so the page never looks frozen while data loads, but
+  // keep the rendered dashboard during background refreshes (no flicker).
+  if (!main.querySelector("#dash-trend-chart")) main.innerHTML = skeletonPage({ kpis: 4, cards: 4 });
+
   const [analytics, campaigns] = await Promise.all([
     api("/api/analytics/dashboard?days=14"),
-    api("/api/campaigns"),
+    apiCached("/api/campaigns", 5000),
   ]);
+  if (token !== state.viewToken) return; // user navigated away meanwhile
+
+  // A poll that returns the same numbers should not rebuild the DOM.
+  const signature = JSON.stringify([analytics, campaigns.map((c) => [c.id, c.lead_count, c.latest_run])]);
+  if (signature === dashSignature && main.querySelector("#dash-trend-chart")) return;
+  dashSignature = signature;
   state.campaigns = campaigns;
 
   const s = analytics.stats;
@@ -363,7 +377,7 @@ export async function viewDashboard() {
   if (activeRuns.length) {
     clearInterval(state.pollTimer);
     state.pollTimer = setInterval(() => {
-      if (state.activeView === "dashboard") viewDashboard().catch(() => {});
-    }, 5000);
+      if (state.activeView === "dashboard" && !document.hidden) viewDashboard().catch(() => {});
+    }, 12000);
   }
 }

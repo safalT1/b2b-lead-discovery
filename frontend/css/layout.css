@@ -209,6 +209,22 @@
   border-color: rgba(255, 255, 255, 0.2);
 }
 
+/* Only shown on phones/tablets where the sidebar slides over the page. */
+.sidebar-close-btn {
+  display: none;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  border: 1px solid var(--sidebar-border);
+  background: transparent;
+  color: var(--sidebar-text);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.sidebar-close-btn:hover { background: var(--sidebar-hover); color: #ffffff; }
+
 .sidebar-cta {
   width: 100%;
   padding: 9px 12px;
@@ -488,7 +504,47 @@ main#main {
   width: 100%;
   margin: 0 auto;
   flex: 1;
+  min-width: 0;
+  overflow-x: clip;
 }
+
+/* Shared page blocks */
+.content-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.search-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 260px;
+  max-width: 460px;
+  min-width: 0;
+}
+.search-field svg {
+  position: absolute;
+  left: 11px;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.search-field input {
+  padding-left: 34px;
+  background: var(--surface);
+}
+
+body.no-scroll { overflow: hidden; }
 
 .page-header {
   display: flex;
@@ -517,6 +573,14 @@ main#main {
   z-index: 25;
 }
 
+/* ---------------------------------------------------------------- tablet */
+@media (max-width: 1024px) {
+  .topbar { padding: 0 18px; }
+  main#main { padding: 20px; }
+  .dash-grid-main, .dash-grid-3, .dash-grid-2 { grid-template-columns: 1fr; }
+}
+
+/* ------------------------------------------------- sidebar becomes a drawer */
 @media (max-width: 960px) {
   .app-shell,
   .app-shell.collapsed {
@@ -527,18 +591,42 @@ main#main {
     left: 0;
     top: 0;
     bottom: 0;
-    width: 248px;
+    width: min(288px, 86vw);
     transform: translateX(-100%);
-    transition: transform 0.2s ease;
+    transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    box-shadow: 8px 0 32px rgba(5, 8, 17, 0.35);
+    padding: 14px 12px calc(14px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .sidebar.open {
     transform: translateX(0);
   }
+  /* The compact rail only makes sense on wide screens. */
+  .app-shell.collapsed .brand-meta,
+  .app-shell.collapsed .nav-group-label,
+  .app-shell.collapsed .nav-label,
+  .app-shell.collapsed .nav-badge,
+  .app-shell.collapsed .user-meta,
+  .app-shell.collapsed .sidebar-cta span,
+  .app-shell.collapsed .btn-signout span {
+    display: initial !important;
+  }
+  .app-shell.collapsed .brand-row { justify-content: flex-start; }
+  .app-shell.collapsed .nav-link { justify-content: flex-start; padding: 10px 12px; }
+  .app-shell.collapsed .sidebar-cta { padding: 10px 12px; }
+  .app-shell.collapsed .btn-signout { justify-content: flex-start; padding: 8px 10px; }
+  .app-shell.collapsed .user-chip { justify-content: flex-start; padding: 6px; }
+
+  .sidebar-close-btn { display: inline-flex; }
+  .sidebar-collapse-btn { display: none; }
+  .nav-link { padding: 10px 12px; }
   .mobile-menu-btn {
     display: inline-flex;
   }
   .topbar {
     padding: 0 14px;
+    height: 54px;
   }
   .topbar-sub, .topbar-sep {
     display: none;
@@ -546,4 +634,29 @@ main#main {
   main#main {
     padding: 16px;
   }
+  .page-header { margin-bottom: 16px; }
+}
+
+/* ----------------------------------------------------------------- phone */
+@media (max-width: 700px) {
+  .topbar { height: 52px; gap: 8px; }
+  .topbar-title { font-size: 13.5px; }
+  .topbar-extra, .kbd-hint, .topbar-desktop-only { display: none !important; }
+  .live-pill { padding: 4px 8px; font-size: 11px; }
+  main#main { padding: 12px 12px calc(20px + env(safe-area-inset-bottom)); }
+  .page-header { gap: 10px; }
+  .page-header p { font-size: 12.5px; }
+  .page-actions { width: 100%; }
+  .page-actions .btn { flex: 1 1 auto; }
+  .content-grid-2 { grid-template-columns: 1fr; }
+  .card-head { flex-wrap: wrap; }
+  .toolbar-row { gap: 8px; }
+  .search-field { max-width: none; flex-basis: 100%; }
+  .login-shell { padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
+  .login-card { padding: 20px; }
+}
+
+@media (max-width: 380px) {
+  .login-logo-box { width: 56px; height: 56px; }
+  .login-brand h1 { font-size: 20px; }
 }

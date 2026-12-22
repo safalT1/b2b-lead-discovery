@@ -66,6 +66,29 @@ password is kept.
 
 ---
 
+## ⚡ Performance
+
+The dashboard, campaign list and leads table were built for a local SQLite file. On a remote
+Supabase database every query costs a network round trip, so the API now sends fewer, larger
+queries and caches the expensive read-only parts:
+
+- **Campaign list:** 2 queries per campaign (44 for 22 campaigns) → 3 queries in total.
+- **Dashboard:** statistics are one aggregate row plus one grouped query, the daily trend is a
+  single union query, and score buckets / tech counters are cached for 60 s.
+- **Leads table:** the row count is returned in the same query as the page, contacts and people
+  arrive in one union query, and only the columns the table needs are selected.
+- **Short cache:** dashboard statistics for 20 s, dismissed on every write; suppression list and
+  signed-in user for 30 s. The top bar badge asks `/api/analytics/live` (one query) instead of the
+  full statistics endpoint.
+- **Compression:** JSON, CSS and JS responses are gzipped (the leads page drops from ~52 KB to
+  ~11 KB) and static files are cached by the browser for 10 minutes.
+- **Indexes:** migration `c7a41f0d92be` adds indexes for the lead filters, campaign lead counts and
+  run lookups. It only creates indexes — no table, column or row is changed.
+- **Frontend:** repeated GET calls are de-duplicated, background refresh stops when the tab is
+  hidden, unchanged data is not re-rendered, and skeleton placeholders show while a page loads.
+
+---
+
 ## ⚙️ Using the App
 
 1. **Campaigns → New campaign**
@@ -182,6 +205,7 @@ This starts PostgreSQL, Redis, the FastAPI server, Celery crawl workers, and Cel
 │   │   ├── config.py         All settings (env / .env)
 │   │   ├── models.py         SQLAlchemy models: campaigns, runs, companies, contacts, opt-outs
 │   │   ├── db.py             Database session management
+│   │   ├── cache.py          Small TTL cache for expensive read-only queries
 │   │   ├── security.py       Auth: bcrypt, JWT, roles
 │   │   ├── schemas.py        Pydantic I/O schemas
 │   │   ├── api/              REST endpoints (auth, analytics, campaigns, leads, settings, suppression)

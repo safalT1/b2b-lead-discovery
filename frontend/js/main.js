@@ -1,5 +1,5 @@
 /** Application Entry Point — Auth, Theme, Live Status, Modals, Router. */
-import { api, resolveApiUrl } from "./api.js";
+import { api, apiCached, invalidateApiCache, resolveApiUrl } from "./api.js";
 import { closeDrawer } from "./components/drawer.js";
 import { initExportModal, openExportModal } from "./components/exportModal.js";
 import { closeExtractionModal, initExtractionModal, openExtractionModal } from "./components/extractionModal.js";
@@ -24,7 +24,7 @@ function applyTheme(theme) {
 
 async function loadFieldSettings() {
   try {
-    const res = await api("/api/settings/fields");
+    const res = await apiCached("/api/settings/fields", 60000);
     state.fieldDefs = res.definitions || [];
     state.fieldConfig = {
       collection_fields: res.collection_fields || [],
@@ -47,10 +47,11 @@ async function loadFieldSettings() {
 }
 
 async function refreshActiveJobsBadge() {
-  if (!state.token) return;
+  if (!state.token || document.hidden) return;
   try {
-    const stats = await api("/api/leads/stats");
-    const active = stats.active_runs || 0;
+    // One cheap query instead of the full statistics aggregate.
+    const live = await apiCached("/api/analytics/live", 10000);
+    const active = live.active_runs || 0;
     const pill = $("#topbar-live-pill");
     const navBadge = $("#nav-active-badge");
     if (pill) {
@@ -67,6 +68,7 @@ async function refreshActiveJobsBadge() {
 export function logout() {
   state.token = null;
   state.me = null;
+  invalidateApiCache(); // never show one account's cached data to another
   storeSet("lb_token", null);
   clearInterval(state.pollTimer);
   clearInterval(state.liveBadgeTimer);
@@ -75,9 +77,13 @@ export function logout() {
 }
 
 async function boot() {
+  invalidateApiCache();
   try {
     state.me = await api("/api/auth/me");
-    const [meta, users] = await Promise.all([api("/api/meta"), api("/api/users")]);
+    const [meta, users] = await Promise.all([
+      apiCached("/api/meta", 300000),
+      apiCached("/api/users", 60000),
+    ]);
     state.meta = meta;
     state.users = users;
     await loadFieldSettings();
@@ -103,7 +109,7 @@ async function boot() {
 
   refreshActiveJobsBadge();
   clearInterval(state.liveBadgeTimer);
-  state.liveBadgeTimer = setInterval(refreshActiveJobsBadge, 8000);
+  state.liveBadgeTimer = setInterval(refreshActiveJobsBadge, 20000);
 
   route();
 }
@@ -155,14 +161,22 @@ function initShell() {
     storeSet("lb_sidebar_collapsed", next);
   });
 
-  $("#mobile-menu-btn")?.addEventListener("click", () => {
-    $("#sidebar")?.classList.toggle("open");
-    $("#sidebar-backdrop")?.classList.toggle("hidden");
-  });
-  $("#sidebar-backdrop")?.addEventListener("click", () => {
+  const closeSidebar = () => {
     $("#sidebar")?.classList.remove("open");
     $("#sidebar-backdrop")?.classList.add("hidden");
+    $("#mobile-menu-btn")?.setAttribute("aria-expanded", "false");
+    document.body.classList.remove("no-scroll");
+  };
+
+  $("#mobile-menu-btn")?.addEventListener("click", () => {
+    const open = !$("#sidebar")?.classList.contains("open");
+    $("#sidebar")?.classList.toggle("open", open);
+    $("#sidebar-backdrop")?.classList.toggle("hidden", !open);
+    $("#mobile-menu-btn")?.setAttribute("aria-expanded", String(open));
+    document.body.classList.toggle("no-scroll", open);
   });
+  $("#sidebar-backdrop")?.addEventListener("click", closeSidebar);
+  $("#sidebar-close-btn")?.addEventListener("click", closeSidebar);
 
   $("#drawer-close")?.addEventListener("click", closeDrawer);
   $("#drawer-backdrop")?.addEventListener("click", closeDrawer);
@@ -191,6 +205,7 @@ function initShell() {
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      closeSidebar();
       closeDrawer();
       closeExtractionModal();
       $("#export-modal")?.classList.add("hidden");

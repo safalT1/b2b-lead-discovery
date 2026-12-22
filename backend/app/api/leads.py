@@ -11,10 +11,13 @@ from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font, PatternFill
-from sqlalchemy import Select, func, or_, select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload
+from types import SimpleNamespace
 
+from sqlalchemy import Select, String, and_, cast, func, literal, literal_column, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, load_only, selectinload
+
+from app.cache import get_or_set, invalidate_dashboard
 from app.db import get_db
 from app.models import (
     Campaign,
@@ -25,6 +28,7 @@ from app.models import (
     ContactType,
     FieldConfig,
     LeadActivity,
+    Person,
     Role,
     RunStatus,
     SalesStatus,
@@ -66,6 +70,16 @@ USABLE_EMAIL = (
     or_(Contact.verified.is_(None), Contact.verified.is_(True)),
 )
 MAX_EXPORT_ROWS = 50_000
+
+# Column subsets for the leads table (keeps response payloads small).
+SUMMARY_COMPANY_COLS = (
+    Company.id, Company.domain, Company.website_url, Company.name, Company.country, Company.city,
+    Company.industry, Company.site_status, Company.score, Company.sales_status, Company.assigned_to_id,
+    Company.last_crawled_at, Company.created_at, Company.source, Company.description, Company.address,
+    Company.tech_stack, Company.opportunities,
+)
+SimpleContact = SimpleNamespace  # type/value/label/confidence/verified
+SimplePerson = SimpleNamespace  # name/role
 
 
 class LeadFilters:
@@ -154,8 +168,9 @@ def _primary(contacts: list[Contact], ctype: str) -> Optional[str]:
     return cands[0].value
 
 
-def _summary(comp: Company, supp: SuppressionList) -> LeadSummary:
-    contacts = _visible_contacts(comp.contacts, supp)
+def _summary(comp: Company, supp: SuppressionList, contacts=None, people=None) -> LeadSummary:
+    contacts = _visible_contacts(contacts if contacts is not None else comp.contacts, supp)
+    people = people if people is not None else comp.people
     s = LeadSummary.model_validate(comp)
     s.primary_email = _primary(contacts, ContactType.email.value)
     s.primary_phone = _primary(contacts, ContactType.phone.value)
@@ -164,9 +179,9 @@ def _summary(comp: Company, supp: SuppressionList) -> LeadSummary:
     s.facebook = next((c.value for c in contacts if c.type == ContactType.social.value and c.label == "facebook"), None)
     s.instagram = next((c.value for c in contacts if c.type == ContactType.social.value and c.label == "instagram"), None)
     s.contact_form = next((c.value for c in contacts if c.type == ContactType.form.value), None)
-    if comp.people:
-        s.primary_person = comp.people[0].name
-        s.primary_role = comp.people[0].role
+    if people:
+        s.primary_person = people[0].name
+        s.primary_role = people[0].role
     return s
 
 
@@ -180,52 +195,139 @@ def list_leads(
     _: User = Depends(get_current_user),
 ) -> LeadPage:
     base = filters.apply(select(Company))
-    total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
-    rows = db.scalars(
-        base.options(selectinload(Company.contacts), selectinload(Company.people)).order_by(SORTS[sort], Company.id.desc())
-        .offset((page - 1) * page_size).limit(page_size)
-    ).all()
+    # Window count returns the total in the same round trip as the page. A remote
+    # database pays a full round trip per query, so this is a visible gain.
+    stmt = (
+        base.add_columns(func.count().over().label("__total"))
+        # Only the columns the table needs: skipping notes/description/JSON blobs
+        # halves the bytes Supabase sends for every page.
+        .options(load_only(*SUMMARY_COMPANY_COLS))
+        .order_by(SORTS[sort], Company.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    rows = db.execute(stmt).all()
+    total = rows[0][1] if rows else 0
+    if not rows and page > 1:
+        total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
+    companies = [row[0] for row in rows]
     supp = SuppressionList(db)
-    return LeadPage(items=[_summary(c, supp) for c in rows], total=total, page=page, page_size=page_size)
+    if not companies:
+        return LeadPage(items=[], total=total, page=page, page_size=page_size)
+
+    ids = [c.id for c in companies]
+    contacts_by: dict[int, list] = {cid: [] for cid in ids}
+    people_by: dict[int, list] = {cid: [] for cid in ids}
+    for kind, cid, ctype, value, label, confidence, verified, name, role in _load_relations(db, ids):
+        if kind == "c":
+            contacts_by[cid].append(
+                SimpleContact(type=ctype, value=value, label=label, confidence=confidence, verified=verified)
+            )
+        else:
+            people_by[cid].append(SimplePerson(name=name, role=role))
+
+    return LeadPage(
+        items=[_summary(c, supp, contacts_by[c.id], people_by[c.id]) for c in companies],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+def _load_relations(db: Session, ids: list[int]):
+    """Contacts and people for the listed companies in ONE round trip."""
+    empty = cast(literal(None), String)
+    contacts = select(
+        literal_column("'c'").label("kind"), Contact.company_id, Contact.type, Contact.value,
+        Contact.label, Contact.confidence, Contact.verified, empty.label("name"), empty.label("role"),
+    ).where(Contact.company_id.in_(ids))
+    people = select(
+        literal_column("'p'").label("kind"), Person.company_id, empty, empty, empty, empty, empty,
+        Person.name, Person.role,
+    ).where(Person.company_id.in_(ids))
+    return db.execute(contacts.union_all(people)).all()
+
+
+STATS_TTL = 20.0
+ACTIVE_RUN_STATUSES = (RunStatus.queued.value, RunStatus.discovering.value, RunStatus.processing.value)
+
+
+def _scalar(stmt) -> Any:
+    return stmt.scalar_subquery()
+
+
+def _compute_stats(db: Session) -> Stats:
+    """Two round trips instead of a dozen: all counters in one row, all groups in one union."""
+    total_row = db.execute(
+        select(
+            _scalar(select(func.count(Company.id))).label("total_leads"),
+            _scalar(select(func.count(Campaign.id))).label("total_campaigns"),
+            _scalar(
+                select(func.count(CampaignRun.id)).where(CampaignRun.status.in_(ACTIVE_RUN_STATUSES))
+            ).label("active_runs"),
+            _scalar(select(func.count(Company.id)).where(Company.score >= 60)).label("high_quality"),
+            _scalar(select(func.coalesce(func.avg(Company.score), 0))).label("avg_score"),
+            _scalar(
+                select(func.count(func.distinct(Contact.company_id))).where(
+                    Contact.type == ContactType.email.value, *USABLE_EMAIL
+                )
+            ).label("with_email"),
+            _scalar(
+                select(func.count(func.distinct(Contact.company_id))).where(
+                    Contact.type == ContactType.phone.value
+                )
+            ).label("with_phone"),
+            _scalar(
+                select(func.count(func.distinct(Contact.company_id))).where(
+                    Contact.type == ContactType.email.value,
+                    Contact.verified.is_(True),
+                    or_(Contact.label.is_(None), Contact.label != "third_party"),
+                )
+            ).label("verified_emails"),
+        )
+    ).one()
+
+    def grouped(kind: str, col) -> Select:
+        key = func.coalesce(col, "unknown")
+        return select(
+            literal_column(f"'{kind}'").label("kind"), key.label("key"), func.count().label("n")
+        ).group_by(key)
+
+    rows = db.execute(
+        grouped("status", Company.sales_status).union_all(
+            grouped("site", Company.site_status),
+            grouped("source", Company.source),
+            grouped("country", Company.country),
+            grouped("industry", Company.industry),
+        )
+    ).all()
+    buckets: dict[str, dict[str, int]] = {k: {} for k in ("status", "site", "source", "country", "industry")}
+    for kind, key, count in rows:
+        buckets[kind][str(key or "unknown")] = count
+
+    by_country = dict(sorted(buckets["country"].items(), key=lambda kv: -kv[1])[:15])
+    by_industry = dict(sorted(buckets["industry"].items(), key=lambda kv: -kv[1])[:10])
+    by_source = dict(sorted(buckets["source"].items(), key=lambda kv: -kv[1]))
+    return Stats(
+        total_leads=total_row.total_leads or 0,
+        with_email=total_row.with_email or 0,
+        with_phone=total_row.with_phone or 0,
+        avg_score=round(float(total_row.avg_score or 0), 1),
+        by_status=buckets["status"],
+        by_site_status=buckets["site"],
+        by_country=by_country,
+        by_industry=by_industry,
+        by_source=by_source,
+        verified_emails=total_row.verified_emails or 0,
+        total_campaigns=total_row.total_campaigns or 0,
+        high_quality=total_row.high_quality or 0,
+        active_runs=total_row.active_runs or 0,
+    )
 
 
 @router.get("/stats", response_model=Stats)
 def stats(db: Session = Depends(get_db), _: User = Depends(get_current_user)) -> Stats:
-    def grouped(col) -> dict[str, int]:
-        return {str(k or "unknown"): v for k, v in db.execute(select(col, func.count()).group_by(col)).all()}
-
-    def with_contact(t: str) -> int:
-        q = select(func.count(func.distinct(Contact.company_id))).where(Contact.type == t)
-        if t == ContactType.email.value:
-            q = q.where(*USABLE_EMAIL)
-        return db.scalar(q) or 0
-
-    active = (RunStatus.queued.value, RunStatus.discovering.value, RunStatus.processing.value)
-    by_country = dict(sorted(grouped(Company.country).items(), key=lambda kv: -kv[1])[:15])
-    by_industry = dict(sorted(grouped(Company.industry).items(), key=lambda kv: -kv[1])[:10])
-    by_source = dict(sorted(grouped(Company.source).items(), key=lambda kv: -kv[1]))
-    verified_emails = db.scalar(
-        select(func.count(func.distinct(Contact.company_id))).where(
-            Contact.type == ContactType.email.value,
-            Contact.verified.is_(True),
-            or_(Contact.label.is_(None), Contact.label != "third_party"),
-        )
-    ) or 0
-    return Stats(
-        total_leads=db.scalar(select(func.count(Company.id))) or 0,
-        with_email=with_contact(ContactType.email.value),
-        with_phone=with_contact(ContactType.phone.value),
-        avg_score=round(float(db.scalar(select(func.avg(Company.score))) or 0), 1),
-        by_status=grouped(Company.sales_status),
-        by_site_status=grouped(Company.site_status),
-        by_country=by_country,
-        by_industry=by_industry,
-        by_source=by_source,
-        verified_emails=verified_emails,
-        total_campaigns=db.scalar(select(func.count(Campaign.id))) or 0,
-        high_quality=db.scalar(select(func.count(Company.id)).where(Company.score >= 60)) or 0,
-        active_runs=db.scalar(select(func.count(CampaignRun.id)).where(CampaignRun.status.in_(active))) or 0,
-    )
+    return get_or_set("stats:global", STATS_TTL, lambda: _compute_stats(db))
 
 
 # ----------------------------------------------------------------------------- export
@@ -413,6 +515,7 @@ def bulk_action(
             db.add(LeadActivity(company_id=c.id, user_id=user.id, action="status_changed",
                                 from_value=str(old_val), to_value=body.sales_status.value))
         db.commit()
+        invalidate_dashboard()
         return BulkActionResult(affected=count, action="status", message=f"Updated status for {count} lead(s)")
     elif body.action == "assign":
         if body.assigned_to_id is not None and db.get(User, body.assigned_to_id) is None:
@@ -424,6 +527,7 @@ def bulk_action(
                                 from_value=str(old_val) if old_val else None,
                                 to_value=str(body.assigned_to_id) if body.assigned_to_id else None))
         db.commit()
+        invalidate_dashboard()
         return BulkActionResult(affected=count, action="assign", message=f"Assigned {count} lead(s)")
     elif body.action == "delete":
         if user.role != Role.admin.value:
@@ -431,6 +535,7 @@ def bulk_action(
         for c in comps:
             db.delete(c)
         db.commit()
+        invalidate_dashboard()
         return BulkActionResult(affected=count, action="delete", message=f"Deleted {count} lead(s)")
     else:
         raise HTTPException(status_code=400, detail=f"Unknown bulk action '{body.action}'")
@@ -495,6 +600,7 @@ async def import_leads(
         if campaign_id and db.get(CampaignCompany, (campaign_id, comp.id)) is None:
             db.add(CampaignCompany(campaign_id=campaign_id, company_id=comp.id))
     db.commit()
+    invalidate_dashboard()
     if crawl:
         for cid in new_ids:
             enqueue_company(cid)
@@ -521,6 +627,7 @@ def create_lead(body: LeadCreate, db: Session = Depends(get_db), user: User = De
     db.flush()
     db.add(LeadActivity(company_id=comp.id, user_id=user.id, action="created"))
     db.commit()
+    invalidate_dashboard()
     enqueue_company(comp.id)
     return get_lead(comp.id, db, user)
 
@@ -568,6 +675,7 @@ def update_lead(lead_id: int, body: LeadUpdate, db: Session = Depends(get_db),
                             to_value=None if field == "notes" else (str(new) if new is not None else None),
                             note=new if field == "notes" else None))
     db.commit()
+    invalidate_dashboard()
     return get_lead(lead_id, db, user)
 
 
@@ -591,3 +699,4 @@ def delete_lead(lead_id: int, suppress: bool = Query(False, description="Also ad
         db.add(Suppression(kind="domain", value=comp.domain, reason="erased on request"))
     db.delete(comp)
     db.commit()
+    invalidate_dashboard()

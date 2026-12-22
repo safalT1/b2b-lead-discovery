@@ -22,6 +22,7 @@ os.environ.update({
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app import cache  # noqa: E402
 from app import db as dbmod  # noqa: E402
 from app import models  # noqa: E402,F401
 from app.services import fetcher  # noqa: E402
@@ -30,9 +31,12 @@ from tests.fakeweb import make_transport  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def fresh_db():
+    # The response cache holds user rows and statistics; drop it with the database.
+    cache.invalidate()
     dbmod.Base.metadata.drop_all(dbmod.engine)
     dbmod.Base.metadata.create_all(dbmod.engine)
     yield
+    cache.invalidate()
 
 
 @pytest.fixture

@@ -9,6 +9,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.cache import get_or_set, invalidate, invalidate_dashboard
 from app.config import Settings, get_settings
 from app.models import (
     Campaign,
@@ -63,8 +64,15 @@ def enabled_fields_for_campaign(campaign: Campaign | None, db: Session | None = 
 
 
 class SuppressionList:
-    def __init__(self, db: Session):
-        rows = db.execute(select(Suppression.kind, Suppression.value)).all()
+    def __init__(self, db: Session, use_cache: bool = True):
+        if use_cache:
+            rows = get_or_set(
+                "suppression:all",
+                30.0,
+                lambda: tuple(db.execute(select(Suppression.kind, Suppression.value)).all()),
+            )
+        else:
+            rows = db.execute(select(Suppression.kind, Suppression.value)).all()
         self.emails = {v.lower() for k, v in rows if k == "email"}
         self.domains = {v.lower() for k, v in rows if k == "domain"}
 
@@ -196,6 +204,7 @@ def discover_for_run(db: Session, run_id: int, client: httpx.Client | None = Non
     else:
         run.status = RunStatus.processing.value
     db.commit()
+    invalidate_dashboard()
     return ids
 
 
@@ -224,6 +233,7 @@ def _mark_progress(db: Session, run_id: int | None, ok: bool) -> None:
                     .values(status=RunStatus.completed.value, finished_at=now())
                 )
                 db.commit()
+                invalidate_dashboard()
     except Exception:
         db.rollback()
         log.exception("Failed to check or complete status for run %s", run_id)

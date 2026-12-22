@@ -1,5 +1,6 @@
 /** Leads Directory View — filtering, column picker, bulk actions, CSV import, export. */
 import { api } from "../api.js";
+import { skeletonRows, spinner } from "../components/loading.js";
 import { can, DEFAULT_TABLE_COLS, getFieldDef, state, storeGet, storeSet } from "../state.js";
 import { $, $$, esc, fmtDate, friendlyError, friendlyStatus, safeUrl, scoreCls, siteCls } from "../utils.js";
 import { openLeadDrawer } from "../components/drawer.js";
@@ -24,7 +25,9 @@ function leadParams(extra = {}) {
 }
 
 export async function viewLeads() {
+  state.lastLoadedLeads = null;
   const q = state.leadQuery;
+  const hasActiveFilters = Boolean(q.q || q.country || q.industry || q.site_status || q.sales_status);
   const activeCamp = q.campaign_id ? state.campaigns.find((c) => c.id === +q.campaign_id) : null;
 
   $("#main").innerHTML = `
@@ -57,6 +60,9 @@ export async function viewLeads() {
           </div>
         </div>
         <button class="btn primary" id="leads-export-btn">Export Leads</button>
+        <button class="btn filter-toggle" id="leads-filter-toggle" type="button" aria-expanded="false" aria-controls="leads-filter-form">
+          Filters
+        </button>
       </div>
     </div>
 
@@ -76,7 +82,7 @@ export async function viewLeads() {
       }
     </div>
 
-    <form class="card card-tight filter-bar" id="leads-filter-form">
+    <form class="card card-tight filter-bar ${window.innerWidth <= 700 && !hasActiveFilters ? "collapsed" : ""}" id="leads-filter-form">
       <label class="field">
         <span class="field-label">Search</span>
         <input name="q" id="leads-search-input" value="${esc(q.q || "")}" placeholder="Name, domain, city, or email...">
@@ -115,16 +121,29 @@ export async function viewLeads() {
           <option value="name" ${q.sort === "name" ? "selected" : ""}>Company Name</option>
         </select>
       </label>
-      <button class="btn primary" type="submit" style="height:35px;">Apply</button>
+      <label class="field">
+        <span class="field-label">Rows</span>
+        <select id="leads-page-size" name="page_size">
+          ${[25, 50, 100, 200]
+            .map((n) => `<option value="${n}" ${(state.leadQuery.page_size || 50) === n ? "selected" : ""}>${n} / page</option>`)
+            .join("")}
+        </select>
+      </label>
+      <button class="btn primary filter-submit" type="submit">Apply</button>
     </form>
 
     <div class="table-card">
-      <div class="table-scroll" id="leads-table-wrap">
-        <div class="empty-state"><p class="small">Loading leads...</p></div>
-      </div>
+      <div class="table-scroll" id="leads-table-wrap">${skeletonRows(10, 6)}</div>
       <div class="pager" id="leads-pager"></div>
     </div>
   `;
+
+  // Show how many rows per page: fewer rows load faster on slow connections.
+  $("#leads-page-size")?.addEventListener("change", (e) => {
+    state.leadQuery.page_size = +e.target.value;
+    state.leadQuery.page = 1;
+    loadLeads();
+  });
 
   $("#leads-filter-form").onsubmit = (e) => {
     e.preventDefault();
@@ -132,6 +151,12 @@ export async function viewLeads() {
     state.leadQuery = { ...state.leadQuery, ...fd, page: 1 };
     loadLeads();
   };
+
+  $("#leads-filter-toggle")?.addEventListener("click", () => {
+    const form = $("#leads-filter-form");
+    const collapsed = form.classList.toggle("collapsed");
+    $("#leads-filter-toggle").setAttribute("aria-expanded", String(!collapsed));
+  });
 
   $("#leads-clear-filters")?.addEventListener("click", () => {
     state.activeQuickFilter = "all";
@@ -189,7 +214,7 @@ export async function viewLeads() {
       state.users.map((u) => `<option value="${u.id}">${esc(u.full_name || u.email)}</option>`).join("");
   }
 
-  await loadLeads();
+  await loadLeads().catch(() => {});
 }
 
 function renderColMenu() {
@@ -244,10 +269,29 @@ function renderColMenu() {
   };
 }
 
-export async function loadLeads() {
-  const data = await api("/api/leads?" + leadParams({ page_size: state.leadQuery.page_size || 50 }).toString());
-  state.lastLoadedLeads = data;
-  renderTable(data);
+export async function loadLeads({ quiet = false } = {}) {
+  const wrap = $("#leads-table-wrap");
+  if (!quiet && wrap) {
+    // Keep the current table dimmed instead of blanking it during a page change.
+    wrap.classList.add("is-loading");
+    if (!state.lastLoadedLeads) wrap.innerHTML = skeletonRows(10, 6);
+    const pager = $("#leads-pager");
+    if (pager && !pager.innerHTML) pager.innerHTML = spinner("Loading leads...");
+  }
+  try {
+    const data = await api("/api/leads?" + leadParams({ page_size: state.leadQuery.page_size || 50 }).toString());
+    state.lastLoadedLeads = data;
+    renderTable(data);
+  } catch (err) {
+    if (wrap) {
+      wrap.innerHTML = `<div class="empty-state"><h3>Could not load leads</h3><p class="small">${esc(friendlyError(err))}</p>
+        <button class="btn primary" id="leads-retry">Try Again</button></div>`;
+      $("#leads-retry")?.addEventListener("click", () => loadLeads());
+    }
+    throw err;
+  } finally {
+    wrap?.classList.remove("is-loading");
+  }
 }
 
 function renderCell(lead, col) {
@@ -337,10 +381,10 @@ function renderTable(data) {
   if (!cols.includes("name")) cols.unshift("name");
 
   wrap.innerHTML = `
-    <table>
+    <table class="stack-on-mobile">
       <thead>
         <tr>
-          <th style="width:36px;text-align:center;"><input type="checkbox" id="leads-select-all"></th>
+          <th class="col-select" style="width:36px;text-align:center;"><input type="checkbox" id="leads-select-all" aria-label="Select all visible leads"></th>
           ${cols.map((c) => `<th>${esc(getFieldDef(c).label)}</th>`).join("")}
         </tr>
       </thead>
@@ -350,10 +394,10 @@ function renderTable(data) {
             const sel = state.selectedLeadIds.has(l.id);
             return `
             <tr class="clickable ${sel ? "row-selected" : ""}" data-lead-id="${l.id}">
-              <td style="text-align:center;" onclick="event.stopPropagation()">
-                <input type="checkbox" class="lead-cb" data-id="${l.id}" ${sel ? "checked" : ""}>
+              <td class="col-select" style="text-align:center;" onclick="event.stopPropagation()">
+                <input type="checkbox" class="lead-cb" data-id="${l.id}" ${sel ? "checked" : ""} aria-label="Select lead">
               </td>
-              ${cols.map((c) => `<td>${renderCell(l, c)}</td>`).join("")}
+              ${cols.map((c) => `<td data-label="${esc(getFieldDef(c).label)}" class="col-${esc(c)}">${renderCell(l, c)}</td>`).join("")}
             </tr>`;
           })
           .join("")}
@@ -396,8 +440,8 @@ function renderTable(data) {
   const end = Math.min(data.total, data.page * data.page_size);
   if (pager) {
     pager.innerHTML = `
-      <span class="tabular">Showing <strong>${start}–${end}</strong> of <strong>${data.total.toLocaleString()}</strong> leads</span>
-      <div style="display:flex;align-items:center;gap:8px;">
+      <span class="tabular pager-info">Showing <strong>${start}–${end}</strong> of <strong>${data.total.toLocaleString()}</strong> leads</span>
+      <div class="pager-controls">
         <button class="btn sm" id="leads-prev" ${data.page <= 1 ? "disabled" : ""}>← Previous</button>
         <span class="badge tabular">Page ${data.page} / ${pages}</span>
         <button class="btn sm" id="leads-next" ${data.page >= pages ? "disabled" : ""}>Next →</button>

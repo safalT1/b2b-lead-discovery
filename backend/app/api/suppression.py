@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.cache import invalidate, invalidate_dashboard
 from app.db import get_db
 from app.models import Contact, ContactType, Role, Suppression, User
 from app.schemas import SuppressionCreate, SuppressionOut
@@ -39,6 +40,8 @@ def add_suppression(body: SuppressionCreate, db: Session = Depends(get_db),
         db.execute(delete(Contact).where(Contact.type == ContactType.email.value, Contact.value == v))
     db.commit()
     db.refresh(s)
+    invalidate("suppression")
+    invalidate_dashboard()
     return s
 
 
@@ -49,3 +52,5 @@ def remove_suppression(sid: int, db: Session = Depends(get_db), _: User = Depend
         raise HTTPException(status_code=404, detail="Not found")
     db.delete(s)
     db.commit()
+    invalidate("suppression")
+    invalidate_dashboard()

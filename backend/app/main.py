@@ -5,8 +5,9 @@ import logging
 import threading
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
@@ -80,6 +81,18 @@ def create_app() -> FastAPI:
         description="Automated B2B lead discovery: find companies, crawl their websites, "
                     "extract contacts, score leads and manage the sales pipeline.",
     )
+    # Compress JSON/CSS/JS responses: the leads page alone is ~50 KB uncompressed.
+    app.add_middleware(GZipMiddleware, minimum_size=800)
+
+    @app.middleware("http")
+    async def static_cache_headers(request: Request, call_next):
+        """Let browsers reuse CSS/JS/logo files instead of refetching them each visit."""
+        response = await call_next(request)
+        path = request.url.path
+        if response.status_code == 200 and path.startswith(("/css/", "/js/", "/assets/")):
+            response.headers.setdefault("Cache-Control", "public, max-age=600")
+        return response
+
     if s.cors_origins:
         app.add_middleware(
             CORSMiddleware,

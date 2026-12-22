@@ -1,5 +1,6 @@
 /** Extractions / Campaigns Management View with live progress, edit, and run history. */
-import { api } from "../api.js";
+import { api, apiCached } from "../api.js";
+import { skeletonRows } from "../components/loading.js";
 import { can, state } from "../state.js";
 import { $, esc, fmtDate, friendlyError, friendlyStatus } from "../utils.js";
 import { openExtractionModal } from "../components/extractionModal.js";
@@ -7,8 +8,11 @@ import { showConfirm } from "../components/modal.js";
 import { toast } from "../components/toast.js";
 
 let campaignsCache = [];
+let lastSignature = "";
+let campaignFilter = "";
 
 export async function viewCampaigns() {
+  lastSignature = "";
   $("#main").innerHTML = `
     <div class="page-header">
       <div>
@@ -19,12 +23,24 @@ export async function viewCampaigns() {
         ${can("sales") ? `<button class="btn primary" id="camp-new-btn">+ New Extraction</button>` : ""}
       </div>
     </div>
+    <div class="toolbar-row">
+      <label class="search-field" for="camp-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="camp-search" type="search" placeholder="Search campaigns by name, city, industry..." value="${campaignFilter.replace(/"/g, "&quot;")}">
+      </label>
+      <span class="small muted" id="camp-count"></span>
+    </div>
     <div id="camp-list" class="campaign-list">
-      <div class="card empty-state"><p class="small">Loading campaigns...</p></div>
+      <div class="card">${skeletonRows(3, 3)}</div>
     </div>
   `;
 
   $("#camp-new-btn")?.addEventListener("click", () => openExtractionModal(null, loadCampaigns));
+  $("#camp-search")?.addEventListener("input", (e) => {
+    campaignFilter = e.target.value.trim().toLowerCase();
+    lastSignature = "";
+    renderCampaigns();
+  });
 
   await loadCampaigns();
   clearInterval(state.pollTimer);
@@ -32,17 +48,48 @@ export async function viewCampaigns() {
     const hasRunning = campaignsCache.some(
       (c) => c.latest_run && ["queued", "discovering", "processing"].includes(c.latest_run.status)
     );
-    if (hasRunning && state.activeView === "campaigns") {
+    if (hasRunning && state.activeView === "campaigns" && !document.hidden) {
       loadCampaigns().catch(() => {});
     }
-  }, 4000);
+  }, 6000);
 }
 
 async function loadCampaigns() {
-  campaignsCache = await api("/api/campaigns");
+  campaignsCache = await apiCached("/api/campaigns", 2000);
   state.campaigns = campaignsCache;
+  renderCampaigns();
+}
+
+/** Skip the DOM work when polling returns exactly the same campaigns. */
+function renderCampaigns() {
   const root = $("#camp-list");
   if (!root) return;
+
+  const signature = JSON.stringify(campaignsCache);
+  if (signature === lastSignature) return;
+  lastSignature = signature;
+
+  const input = $("#camp-search");
+  const term = (input ? input.value.trim() : campaignFilter).toLowerCase();
+  campaignFilter = term;
+  const visible = term
+    ? campaignsCache.filter((c) =>
+        [c.name, c.city, c.country, c.industry, (c.keywords || []).join(" ")]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase()
+          .includes(term)
+      )
+    : campaignsCache;
+  const countEl = $("#camp-count");
+  if (countEl) {
+    countEl.textContent = `${visible.length} of ${campaignsCache.length} campaigns`;
+  }
+
+  if (!visible.length && campaignsCache.length) {
+    root.innerHTML = `<div class="card empty-state"><h3>No campaigns match your search</h3><p class="small">Clear the search box to see all ${campaignsCache.length} campaigns.</p></div>`;
+    return;
+  }
 
   if (!campaignsCache.length) {
     root.innerHTML = `
@@ -55,7 +102,7 @@ async function loadCampaigns() {
     return;
   }
 
-  root.innerHTML = campaignsCache
+  root.innerHTML = visible
     .map((c) => {
       const r = c.latest_run;
       const isRunning = r && ["queued", "discovering", "processing"].includes(r.status);

@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.cache import invalidate_dashboard
 from app.db import get_db
 from app.models import Campaign, CampaignCompany, CampaignRun, Role, RunStatus, User
 from app.schemas import CampaignCreate, CampaignOut, CampaignUpdate, RunOut
@@ -42,7 +43,36 @@ def _check_sources(sources: list[str], seed_urls: list[str]) -> None:
 
 @router.get("", response_model=list[CampaignOut])
 def list_campaigns(db: Session = Depends(get_db), _: User = Depends(get_current_user)) -> list[CampaignOut]:
-    return [_out(db, c) for c in db.scalars(select(Campaign).order_by(Campaign.id.desc())).all()]
+    """One query for campaigns, one for lead counts, one for the latest run of each.
+
+    The previous version ran two queries per campaign, which cost ~8s on a
+    remote database with a few dozen campaigns.
+    """
+    campaigns = db.scalars(select(Campaign).order_by(Campaign.id.desc())).all()
+    if not campaigns:
+        return []
+    ids = [c.id for c in campaigns]
+    counts = dict(
+        db.execute(
+            select(CampaignCompany.campaign_id, func.count())
+            .where(CampaignCompany.campaign_id.in_(ids))
+            .group_by(CampaignCompany.campaign_id)
+        ).all()
+    )
+    latest_ids = (
+        select(func.max(CampaignRun.id))
+        .where(CampaignRun.campaign_id.in_(ids))
+        .group_by(CampaignRun.campaign_id)
+    )
+    latest = {r.campaign_id: r for r in db.scalars(select(CampaignRun).where(CampaignRun.id.in_(latest_ids))).all()}
+    out: list[CampaignOut] = []
+    for c in campaigns:
+        item = CampaignOut.model_validate(c)
+        item.lead_count = counts.get(c.id, 0)
+        run = latest.get(c.id)
+        item.latest_run = RunOut.model_validate(run) if run else None
+        out.append(item)
+    return out
 
 
 @router.post("", response_model=CampaignOut, status_code=201)
@@ -58,6 +88,7 @@ def create_campaign(body: CampaignCreate, db: Session = Depends(get_db),
     db.add(c)
     db.commit()
     db.refresh(c)
+    invalidate_dashboard()
     return _out(db, c)
 
 
@@ -93,6 +124,7 @@ def update_campaign(campaign_id: int, body: CampaignUpdate, db: Session = Depend
         c.next_run_at = _next_run(c.schedule_cron)
     db.commit()
     db.refresh(c)
+    invalidate_dashboard()
     return _out(db, c)
 
 
@@ -103,6 +135,7 @@ def delete_campaign(campaign_id: int, db: Session = Depends(get_db), _: User = D
         raise HTTPException(status_code=404, detail="Campaign not found")
     db.delete(c)  # companies are kept (they may belong to other campaigns)
     db.commit()
+    invalidate_dashboard()
 
 
 @router.post("/{campaign_id}/run", response_model=RunOut, status_code=202)
@@ -115,6 +148,7 @@ def run_campaign(campaign_id: int, db: Session = Depends(get_db), _: User = Depe
     run = pipeline.create_run(db, c, trigger="manual")
     enqueue_run(run.id)
     db.refresh(run)
+    invalidate_dashboard()
     return RunOut.model_validate(run)
 
 
@@ -130,6 +164,7 @@ def reset_campaign(campaign_id: int, db: Session = Depends(get_db), _: User = De
         r.finished_at = datetime.now(timezone.utc)
         r.error = "Search was reset by user"
     db.commit()
+    invalidate_dashboard()
     return _out(db, c)
 
 

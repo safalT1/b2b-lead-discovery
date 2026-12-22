@@ -31,6 +31,17 @@ const VIEWS = {
   users: viewUsers,
 };
 
+function progress(on) {
+  const bar = $("#route-progress");
+  if (!bar) return;
+  bar.classList.toggle("active", on);
+  if (!on) {
+    bar.classList.remove("active");
+    bar.classList.add("done");
+    setTimeout(() => bar.classList.remove("done"), 260);
+  }
+}
+
 export function route() {
   clearInterval(state.pollTimer);
   const hash = (location.hash || "#/dashboard").replace(/^#\/?/, "");
@@ -38,6 +49,7 @@ export function route() {
   const viewKey = VIEWS[page] ? page : "dashboard";
 
   state.activeView = viewKey;
+  state.viewToken += 1; // stale async renders check this and bail out
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === viewKey));
 
   const [title, sub] = ROUTE_META[viewKey] || ROUTE_META.dashboard;
@@ -52,8 +64,14 @@ export function route() {
   $("#sidebar")?.classList.remove("open");
   $("#sidebar-backdrop")?.classList.add("hidden");
 
-  VIEWS[viewKey]().catch((err) => {
-    console.error("View error:", err);
-    toast(friendlyError(err), "error");
-  });
+  progress(true);
+  const token = state.viewToken;
+  VIEWS[viewKey]()
+    .catch((err) => {
+      console.error("View error:", err);
+      toast(friendlyError(err), "error");
+    })
+    .finally(() => {
+      if (token === state.viewToken) progress(false);
+    });
 }

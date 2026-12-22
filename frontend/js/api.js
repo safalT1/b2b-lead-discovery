@@ -8,7 +8,24 @@ export function resolveApiUrl(path) {
   return path.startsWith("/") ? `${base}${path}` : `${base}/${path}`;
 }
 
+/** Short-lived GET cache + in-flight de-duplication.
+ *  Stops the dashboard, campaign list and settings pages from asking the API for
+ *  the same data several times in a row. Any write clears it. */
+const getCache = new Map();
+const inFlight = new Map();
+
+export function invalidateApiCache(prefix = "") {
+  if (!prefix) {
+    getCache.clear();
+    return;
+  }
+  for (const key of [...getCache.keys()]) {
+    if (key.includes(prefix)) getCache.delete(key);
+  }
+}
+
 export async function api(path, opts = {}) {
+  const method = (opts.method || "GET").toUpperCase();
   const headers = Object.assign({}, opts.headers || {});
   if (state.token) {
     headers.Authorization = "Bearer " + state.token;
@@ -41,7 +58,29 @@ export async function api(path, opts = {}) {
     throw new Error(msg || `Request failed (${res.status})`);
   }
 
+  // Fresh data after any write: drop cached GET responses.
+  if (method !== "GET") invalidateApiCache();
+
   if (res.status === 204) return null;
   const ct = res.headers.get("content-type") || "";
   return ct.includes("application/json") ? res.json() : res;
+}
+
+/** GET with a small TTL cache. Identical concurrent requests share one fetch. */
+export async function apiCached(path, ttlMs = 15000) {
+  const key = resolveApiUrl(path);
+  const now = Date.now();
+  const hit = getCache.get(key);
+  if (hit && hit.expires > now) return hit.data;
+  if (inFlight.has(key)) return inFlight.get(key);
+
+  const request = api(path)
+    .then((data) => {
+      getCache.set(key, { expires: Date.now() + ttlMs, data });
+      return data;
+    })
+    .finally(() => inFlight.delete(key));
+
+  inFlight.set(key, request);
+  return request;
 }

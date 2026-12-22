@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090e1a">
   <title>Gurkha Labs LeadBot — B2B Lead Extraction Platform</title>
   <meta name="description" content="Automated B2B lead discovery, website crawling, verified contact extraction, and sales pipeline management.">
   <link rel="icon" type="image/jpeg" href="/assets/logo.jpg">
@@ -15,6 +16,9 @@
   <link rel="stylesheet" href="/css/components.css">
 </head>
 <body>
+  <!-- Thin navigation progress bar (visible while a page loads) -->
+  <div id="route-progress" class="route-progress" aria-hidden="true"></div>
+
   <!-- Auth Screen -->
   <div id="login-view" class="login-shell hidden">
     <div class="login-grid-bg"></div>
@@ -63,8 +67,11 @@
           <span class="brand-name">Gurkha Labs</span>
           <span class="brand-sub">LeadBot SaaS</span>
         </div>
-        <button id="sidebar-collapse-btn" class="sidebar-collapse-btn" type="button" title="Toggle sidebar">
+        <button id="sidebar-collapse-btn" class="sidebar-collapse-btn" type="button" title="Collapse sidebar" aria-label="Collapse sidebar">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <button id="sidebar-close-btn" class="sidebar-close-btn" type="button" aria-label="Close menu">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
 
@@ -130,7 +137,7 @@
     <div class="workspace">
       <header class="topbar">
         <div class="topbar-left">
-          <button id="mobile-menu-btn" class="btn-icon mobile-menu-btn" type="button" aria-label="Open menu">
+          <button id="mobile-menu-btn" class="btn-icon mobile-menu-btn" type="button" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
           <div class="topbar-crumb">
@@ -146,11 +153,12 @@
             <span id="topbar-live-text">1 Running</span>
           </a>
           <span class="kbd-hint" title="Press Ctrl+K / Cmd+K to search leads">⌘K</span>
+          <span class="topbar-desktop-only"></span>
           <button id="theme-toggle-btn" class="btn-icon" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">
             <svg id="theme-toggle-icon" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"></svg>
           </button>
-          <button id="topbar-export-btn" class="btn sm" type="button">Export</button>
-          <button id="topbar-new-ext" class="btn sm primary sales-only" type="button">+ New Extraction</button>
+          <button id="topbar-export-btn" class="btn sm topbar-extra" type="button">Export</button>
+          <button id="topbar-new-ext" class="btn sm primary sales-only topbar-extra" type="button">+ New Extraction</button>
         </div>
       </header>
 
